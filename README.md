@@ -89,10 +89,12 @@ sourceAll()                    # data, model, output, report
 > ⚠️ **Not yet tested:** the full run (`FSQ_QUICK = "false"`, \>= 500
 > iterations); its run time is an estimate.
 
-Results: `output/refpts.csv` (Fp05, Fmsy),
-`output/projection_checks.csv`, `data/input_checks.csv` and the figures
-in `report/`. Read the [Checks](#checks) before using the reference
-points.
+Results: `output/refpts.csv` (Fp05, Fmsy, Fmsy range),
+`output/settings.csv`, `output/fgrid.csv`,
+`output/projection_checks.csv`, `report/report_fsquared.md`,
+`data/input_checks.csv` and the figures in `report/` (see
+[Outputs](#outputs-output-report)). Read the [Checks](#checks) before
+using the reference points.
 
 # What F² computes
 
@@ -350,6 +352,26 @@ Written to `data/input_checks.csv`. Each check is `PASS`, `WARN` or
 Each check in `utilities_checks.R` is marked `[A]` (precondition) or
 `[B]` (guidance) with its reason. Please follow the same rule when
 adding checks.
+
+## Outputs (`output/`, `report/`)
+
+| File | Contents |
+|----|----|
+| `output/refpts.csv` | Blim, Btrigger, Fp05, P(SSB \< Blim) at Fp05 with 2 × its Monte Carlo SE (`PBlim_at_Fp05_mc95`), P(SSB \< Blim) at F = 0 (`PBlim_at_F0`), Fmsy (capped and uncapped), **Fmsy range** (`Fmsy_lower`, `Fmsy_upper`: F giving \>= 95% of the maximum median catch, capped at Fp05), F05 without AR |
+| `output/settings.csv` | Every setting in `config.R` used in the run; long vectors as `min-max (n=..)` |
+| `output/fgrid.csv` | By F target: 5%, 50% and 95% quantiles of catch, SSB and realised F (pooled over iterations and `pys`), and mean P(SSB \< Blim) |
+| `output/projection_checks.csv` | PASS/WARN of the projection checks below |
+| `output/performance_tune.csv` | All ICES statistics at Fp05 |
+| `report/fgrid_summary.png` | EqSim-style catch, SSB and realised F vs F target (median, 5-95% band, Fmsy blue, Fp05 red dashed); also as `fgrid_catch.png` (with the Fmsy range), `fgrid_ssb.png`, `fgrid_freal.png` |
+| `report/fgrid_pblim.png` | P(SSB \< Blim) vs F target |
+| `report/sr_bootstrap.png` | Observed SR pairs with the bootstrapped fits, coloured by model, with the share of iterations choosing each model |
+| `report/tune_*.png` | Trajectories and trade-offs at Fp05 |
+| `report/om_*.png`, `ssb_fp05.png` | Figures of the projection checks |
+| `report/report_fsquared.md` | The tables above and the main figures in one file |
+
+> ⚠️ **Not yet tested:** these figures and the Fmsy range have only been
+> checked with the quick run of the example stock (10 iterations), not
+> with a full run or another stock.
 
 ## Projection checks (proposed, beta)
 
