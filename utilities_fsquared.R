@@ -1,5 +1,5 @@
-# utilities.R - Extra functions
-# /utilities.R
+# utilities_fsquared.R - Performance statistics and helper functions
+# Fsquared_taf_template/utilities_fsquared.R
 
 # Distributed under the terms of the EUPL-1.2
 
@@ -9,14 +9,14 @@ icestats <- list(
 
   # C
   C=list(~C, name="Catch (t)",
-    desc="Catch inn tonnes"),
+    desc="Catch in tonnes"),
 
   # L
   L=list(~L, name="Landings (t)",
     desc="Landings in tonnes"),
 
   # D
-  D=list(~L, name="Discards (t)",
+  D=list(~D, name="Discards (t)",
     desc="Discards in tonnes"),
 
   # SB
@@ -55,10 +55,10 @@ icestats <- list(
   PBtrigger=list(~iterMeans((SB/Btrigger) > 1), name="P(SB>B[trigger])",
     desc="Probability that spawner biomass is above Btrigger"),
 
-  # P(SB < SBlim) at least once
-  risk2 = list(~iterMeans((SB / Blim) < 1) > 0,
+  # P(SB < SBlim) at least once over the years evaluated
+  risk2 = list(~iterMeans(yearSums((SB / Blim) < 1) > 0),
     name="once(P(SB<B[limit]))",
-    desc="ICES Risk 2, probability that spawner biomass is above Blim once")
+    desc="ICES Risk 2, probability that spawner biomass is below Blim at least once")
 )
 
 # }}}
