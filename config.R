@@ -1,0 +1,124 @@
+# config.R - ALL user settings for the Fsquared analysis
+# Fsquared_taf_template/config.R
+
+# Distributed under the terms of the EUPL-1.2
+
+# This is the only script most users need to edit. It is sourced by data.R
+# AFTER the assessment output has been loaded, so the FLStock 'run' can be
+# used to derive defaults. Every value is checked by check_settings() and
+# check_refpts() (utilities_checks.R) before any simulation is run; problems
+# are reported in data/input_checks.csv.
+#
+# Lines marked 'EDIT' are stock-specific and must be reviewed for every stock.
+
+# -- STOCK
+
+# Name of the stock, used in object names and tables
+stkname <- name(run)
+
+# EDIT: Blim and MSY Btrigger, same units as ssb(run)
+Blim <- 34788
+Btrigger <- 48340
+
+# -- YEARS AND LAGS
+#
+# EDIT: iy, dl, ml and af describe YOUR advice cycle and change Fp05: every
+# extra year of lag between data and implementation lets SSB drift further
+# from what the advice was based on, raising P(SSB < Blim). Do not keep the
+# defaults without checking them against your working group's timetable.
+# See 'Lags: describing your advice cycle' in README.md for examples.
+
+# Initial year of projections: the year the first simulated assessment and
+# advice take place
+iy <- dims(run)$maxyear
+
+# Data lag: years between the last year of data used by the assessment and
+# the year the assessment is done (1: assessment in y uses data up to y-1)
+dl <- 2
+
+# Management lag: years between the assessment and the year the advice
+# applies to (1: advice given in y is for y+1)
+ml <- 1
+
+# Assessment (advice) frequency, in years (2: biennial advice)
+af <- 1
+
+# Last data year
+dy <- iy - dl
+
+# Final year of projections. Check the 'IAC(B)' diagnostic in report/ to make
+# sure biomass has stabilised well before the years in 'pys'
+fy <- iy + 50
+
+# Years over which performance (P(SB<Blim), catch) is averaged
+pys <- seq(fy - 5, fy)
+
+# -- OPERATING MODEL: stock-recruitment
+
+# EDIT: SR models to bootstrap; best (largest logLik) chosen per iteration.
+# Supported by bootstrapSR(): "segreg", "bevholt", "ricker"
+srmodels <- c("segreg")
+
+# Years of SR pairs used to fit the SR model(s). Restrict this if the
+# recruitment diagnostics (data/diag_recruitment.csv) show a regime shift
+sr_years <- seq(dims(run)$minyear, iy)
+
+# Years used to compute SPR0 for the SR model
+spryrs <- seq(dims(run)$minyear, iy)
+
+# Autocorrelation of future recruitment deviances:
+#   NULL - use rho estimated by bootstrapSR() (default, AR1 recruitment)
+#   0    - no autocorrelation (sensitivity, or if rho is not significant)
+sr_rho <- NULL
+
+# -- OPERATING MODEL: future biology and selectivity
+
+# Number of recent years used to condition future weights, maturity, M and
+# selectivity
+conditioning_ny <- 5
+
+# How those years are used: "mean" (fixed average, EQSIM-like constant
+# biology) or "sample" (resample years per iteration, keeps inter-annual
+# variability). See data/diag_biology.csv
+conditioning_fun <- "mean"
+
+# -- MANAGEMENT PROCEDURE
+
+# CV of the shortcut estimation error on SSB (log scale). Ideally taken from
+# the assessment, e.g. the SD of log(SSB) in the last data year
+bcv_sa <- 0.5
+
+# CV and autocorrelation of the shortcut error on F
+fcv_sa <- 0.5
+fphi_sa <- 0
+
+# Years for geometric mean recruitment in the short-term forecast (negative:
+# relative to the last data year)
+recyrs_mp <- -2
+
+# -- COMPUTING
+
+# Number of cores; default is 60% of those available
+cores <- max(1, round(parallelly::availableCores() * 0.6))
+
+# Grid of F targets for the constant-F runs (Fmsy search)
+fg_mp <- seq(0, 1.5, length = cores * 10)
+
+# Number of iterations: use few (e.g. 25) while testing, >= 500 for advice
+it <- max(25, cores * 50)
+
+# Random seed
+seed <- 987
+
+# QUICK test run: few iterations, short grid. Use it to check that the whole
+# workflow runs before launching the full analysis. Switch on with
+#   Sys.setenv(FSQ_QUICK = "true")   or set quick <- TRUE
+quick <- isTRUE(as.logical(Sys.getenv("FSQ_QUICK", "FALSE")))
+
+if (quick) {
+  cores <- min(cores, 4)
+  it <- 10
+  fg_mp <- seq(0, 1, length = 6)
+  fy <- iy + 30
+  pys <- seq(fy - 5, fy)
+}

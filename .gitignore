@@ -1,0 +1,14 @@
+# TAF-generated folders (recreated by taf.boot() / sourceTAF())
+boot/data/
+boot/library/
+boot/software/
+data/
+model/
+output/
+report/
+
+# R
+.Rhistory
+.RData
+.Rproj.user/
+Rplots.pdf

@@ -15,67 +15,30 @@
 # Distributed under the terms of the EUPL 1.2
 #===============================================================================
 
-# load libraries
+# Before: data/input.rda (run, settings; created and checked by data.R)
+# After:  model/fsquared.rda
+#   - om:      operating model, FLom
+#   - srpars:  bootstrapped SR parameters, FLPar
+#   - fgrid:   constant-F runs over fg_mp, FLmses (for Fmsy)
+#   - tune0:   F giving P(SB<Blim) = 5% without Btrigger, FLmse
+#   - tune:    F giving P(SB<Blim) = 5% with Btrigger (Fp05), FLmse
+#   - om_checks: OM diagnostics (F=0 risk, recruitment, biomass stability)
 
 library(TAF)
-library(mse)
-library(msemodules)
-library(FLBRP)
-library(FLasher)
-library(FLSRTMB)  # to estimate SR parameters and add estimation uncertainty
+mkdir("model")
+
+source("utilities_software.R")
+load_fsquared_packages(c("mse", "msemodules", "FLBRP", "FLasher", "FLSRTMB"))
 
 source("utilities_fsquared.R")
 
-# LOAD stock assessment results, 'run' is output FLStock
-# if you have your own assessment load it, for simplicity rename the output
-# to "run", but can use other name, just make sure all calls to "run" 
-# are updated
-load("model/model.rda")
+# LOAD validated inputs and settings (see config.R)
+load("data/input.rda")
 
-#===============================================================================
-# SETUP
-#===============================================================================
-
-# Name of the stock
-stkname <- name(run)
-# TODO: Recruitment models to be used in the OM conditioning
-srmodels <- c("segreg") # segreg, bevholt, ricker
-# Initial year of projections
-iy <- dims(run)$maxyear
-# Years to be used to compute SPR0 for stock-recruitment model
-spryrs <- seq(dims(run)$minyear, iy)
-# Data lag
-dl <- 2
-# Management lag
-ml <- 1 
-# Assessment frequency
-af <- 1
-# Data year
-dy <- iy - dl
-# Final year
-fy <- iy + 50
-# Years to compute probability metrics
-pys <- seq(fy - 5, fy)
-# How many years from the past to condition the future
-conditioning_ny <- 5
-# CV for SSB to add uncertainty in the shortcut estimator
-bcv_sa <- 0.5
-# CV for F to add uncertainty in the shortcut estimator
-fcv_sa <- 0.5
-# Years for geometric mean in short term forecast
-recyrs_mp <- -2
-# TODO: Blim and Btrigger
-Blim <- 34788
-Btrigger <- 48340
+# Reference points used by the OM: values in config.R
 refpts <- FLPar(c(Blim = Blim, Btrigger = Btrigger))
-# TODO: no. of cores to use in parallel, defauls to 2/3 of those in machine
-cores <- round(availableCores() * 0.6)
-# TODO: F search grid
-fg_mp <- seq(0, 1.5, length=cores * 10)
-# Number of iterations (minimum of 25 for testing, 500 for final)
-it <- max(25, cores * 50)
-# Random seed
-set.seed(987)
+
+set.seed(seed)
 
 # PARALLEL setup via doFuture
 if(os.linux()) {
@@ -95,58 +58,57 @@ options(doFuture.rng.onMisuse="ignore")
 # using stock recruitment parameters estimated by the stock assessment
 # model, like SS3, SAM and a4a.
 
-# BOOTSTRAP and SELECT model by largest logLik
-srpars <- bootstrapSR(run, iters=it, spr0=mean(spr0y(run)[, ac(spryrs)]),
-  models=srmodels, verbose=FALSE)
+# BOOTSTRAP and SELECT model by largest logLik, on SR pairs in sr_years
+srpars <- bootstrapSR(window(run, start=min(sr_years), end=max(sr_years)),
+  iters=it, spr0=mean(spr0y(run)[, ac(spryrs)]), models=srmodels,
+  verbose=FALSE)
 
-# GENERATE future deviances: lognormal autocorrelated
-srdevs <- rlnormar1(sdlog=srpars$sigmaR, rho=srpars$rho, years=seq(dy, fy),
-  bias.correct=FALSE)
+# GENERATE future deviances: lognormal, autocorrelated unless sr_rho = 0.
+# bootstrapSR() estimates parameters without the lognormal bias correction,
+# so bias.correct must be FALSE (see README)
+srdevs <- rlnormar1(sdlog=srpars$sigmaR,
+  rho=if (is.null(sr_rho)) srpars$rho else sr_rho,
+  years=seq(dy, fy), bias.correct=FALSE)
 
 # BUILD FLom, OM FLR object
 om <- FLom(stock=propagate(run, it), refpts=refpts, model="mixedsrr",
   params=srpars, deviances=srdevs, name=stkname)
 
-# SETUP om future: average of most recent years set by conditioning_ny
-om <- fwdWindow(om, end=fy, nsq=conditioning_ny)
+# SETUP om future: weights, maturity, M and selectivity from the last
+# conditioning_ny years, averaged ("mean") or resampled ("sample")
+om <- fwdWindow(om, end=fy, nsq=conditioning_ny, fun=conditioning_fun)
 
 #===============================================================================
-# diagnostic(s)
+# OM diagnostic(s), plotted in report.R and checked in output.R
 #===============================================================================
 
 # TEST Blim with F=0 projection
 f0 <- fwd(om, control=fwdControl(quant='fbar', value=0, year=seq(iy + 1, fy)))
 
 # COMPUTE P(SB<Blim) in time
-# when F=0 this probability should be 0, otherwise is a sign BLim is not 
-# coherent with the stock-recruitment model and parameters 
-performance(f0, statistics=icestats["PBlim"])[year %in% seq(iy, fy, by=5),
+# when F=0 this probability should be 0, otherwise is a sign BLim is not
+# coherent with the stock-recruitment model and parameters
+om_f0 <- performance(f0, statistics=icestats["PBlim"])[,
   .(PBlim=mean(data)), by=year]
 
 # TEST Recruitment predictions
 # If SSB is projected to the level of the historical period used to estimate
 # the S/R parameters, recruitment should be similar to recruitment during the
 # same period
-ssbhistorical <- fwd(om, control=fwdControl(quant='ssb_nextyear', value=mean(ssb(om)[,ac(spryrs)]), year=seq(iy + 1, fy-1)))
+ssbhistorical <- fwd(om, control=fwdControl(quant='ssb_nextyear',
+  value=mean(ssb(om)[,ac(sr_years)]), year=seq(iy + 1, fy-1)))
 
-rdf0 <- rec(ssbhistorical)[,ac(fy-1)]
-rh <- iterMedians(rec(ssbhistorical)[,ac(spryrs)])
-
-ggplot(rdf0, aes(x = log(data))) +
-  geom_density(alpha = 0.4) +
-  theme_minimal() +
-  labs(title = "Overlayed Histograms", x = "Value", fill = "Category") +
-  geom_vline(data = as.data.frame(rh), aes(xintercept = log(data)), linetype = "dashed", size = 1)
+om_rec <- list(
+  projected = c(rec(ssbhistorical)[, ac(fy-1)]),
+  historical = c(iterMedians(rec(ssbhistorical)[, ac(sr_years)])))
 
 # COMPUTE Inter-annual variability of biomass
 # to check when biomass stabilizes and set number of years for projections
 # leave about 10 years of stable biomass to compute metrics
-# review MSE setup section to avoid projecting for longer than necessary
-# rerun setup and objects if you changed the final year of projections
-dt0 <- performance(f0, statistics=icestats["IACB"])[year %in% iy:fy,
+om_iacb <- performance(f0, statistics=icestats["IACB"])[year %in% iy:fy,
   .(IACB=mean(data)), by=year]
 
-plot(dt0, type="l", main="Inter-annual changes in biomass")
+om_checks <- list(f0=om_f0, rec=om_rec, iacb=om_iacb)
 
 #===============================================================================
 # MP
@@ -157,9 +119,9 @@ mseargs <- list(iy=iy, fy=fy, data_lag=dl, management_lag=ml, frq=af)
 
 # SET shortcut estimator uncertainty: F and SSB deviances and auto-correlation
 # Note your SSB deviances and auto-correlation have very little impact on the P(SB<Blim)
-sdevs <- shortcut_devs(om, SSBcv=bcv_sa, Fcv=fcv_sa, Fphi=0)
+sdevs <- shortcut_devs(om, SSBcv=bcv_sa, Fcv=fcv_sa, Fphi=fphi_sa)
 
-# SETUP standard ICES advice rule
+# SETUP standard ICES advice rule, initially without Btrigger (constant F)
 arule <- mpCtrl(
 
   # (est)imation method: shortcut.sa + SSB deviances
@@ -179,49 +141,38 @@ arule <- mpCtrl(
 # Run simulations
 #===============================================================================
 
-# RUN over Ftarget grid
+# RUN over Ftarget grid, constant F (no Btrigger): used for Fmsy
 fgrid <- mps(om, ctrl=arule, args=mseargs, hcr=list(target=fg_mp),
   names=paste0("F", fg_mp))
 
-# PLOT
-plot(om, fgrid)
+# COMPUTE performance over pys: catch for Fmsy, P(SB<Blim) for Flim/Fp05
+performance(fgrid) <- performance(fgrid,
+  statistics=icestats[c("C", "SB", "F", "PBlim")], years=pys, type="arule")
 
-# COMPUTE average performance over pys
-performance(fgrid) <- performance(fgrid, statistics=icestats["PBlim"], year=pys,
-  type="arule")
+# GET Ftarget search start from FMSY(run, segreg)
+rps <- brp(FLBRP(run, sr=fmle(as.FLSR(run, model="segreg"),
+  control=list(trace=0))))
 
-# OR ... RUN over Ftarget grid and return only performance stats
-# fgrid <- mps(om, ctrl=arule, args=mseargs, hcr=list(target=fg_mp),
-#   names=paste("F" fg_mp), statistics=icestats, type="arule")
-
-# GET Ftarget search starty from FMSY(run, segreg)
-rps <- brp(FLBRP(run, sr=fmle(as.FLSR(run, model="segreg"))))
-
-# FIND FMSY with shortcut error, use FLBRP FMSY as starting point
+# FIND F giving P(B < Blim) = 5% WITHOUT Btrigger; starting point for Fp05
 tune0 <- tunebisect(om, control=arule, args=mseargs,
   tune=list(target=round(mean(fmsy(rps)), 3) * c(0.50, 1.50)),
   statistic=icestats["PBlim"], prob=0.05, tol=0.005, years=pys)
 
-# CHECK Fmsy value
-args(control(tune0, "hcr"))$target
-
 # SET Btrigger
 args(arule$hcr)$trigger <- refpts(om)$Btrigger
 
-# FIND Ftarget that gives mean P(B < Blim) = 5%
+# FIND Fp05: Ftarget that gives mean P(B < Blim) = 5% WITH Btrigger
 tune <- tunebisect(om, control=arule, args=mseargs,
   tune=list(target=args(control(tune0)$hcr)$target * c(0.90, 1.10)),
   statistic=icestats["PBlim"], prob=0.05, tol=0.005, years=pys)
 
-# PLOT
-plot(om, tune)
-
 # COMPUTE performance
-performance(tune) <- performance(tune, statistics=icestats, type="arule", run="tune")
+performance(tune) <- performance(tune, statistics=icestats, years=pys,
+  type="arule", run="tune")
 
-# CHECK Ftarget value
+# CHECK Fp05 value
 args(control(tune, "hcr"))$target
 
 # SAVE
-save("fgrid", "om", "tune", "tune0", file="model/fsquared.rda")
-
+save(fgrid, om, srpars, tune, tune0, om_checks, mseargs,
+  file="model/fsquared.rda")
