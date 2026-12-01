@@ -1,0 +1,17 @@
+{
+  "repository": "repo",
+  "timestamp": "2026-12-01T12:03:31",
+  "taf_version": "4.4.0",
+  "qctaf_version": "2026.5.23",
+  "qc_hash": "unknown",
+  "github_sha": "",
+  "github_run_id": "",
+  "isPrivate": "",
+  "updatedAt": "",
+  "failed_checks": ["qc.data.bib.exists", "qc.data.bib.valid", "qc.any.scripts.exist", "qc.all.scripts.exist", "qc.only.relative.paths"],
+  "warning_checks": ["qc.data.bib.processed", "qc.software.bib.processed"],
+  "tafBootRuns": {},
+  "tafSourceAll": [],
+  "passed_checks": ["dir.exists", "qc.boot.exists", "qc.data.declared", "qc.software.bib.exists", "qc.software.bib.valid", "qc.software.declared", "qc.initial.data"],
+  "passed": false
+}
