@@ -1,0 +1,10 @@
+name: Run level 3 QC and Code
+
+on:
+  workflow_dispatch:
+
+jobs:
+  qc-and-taf:
+    permissions:
+      contents: write
+    uses: ices-tools-prod/taf-qc-validator/.github/workflows/run-qc-and-taf.yml@main
