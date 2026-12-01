@@ -50,6 +50,10 @@ check_run <- function(run) {
   rng <- range(run)
 
   # [A] propagate(run, it) fails if run already has several iterations
+  # JT: Like EqSim, initial stock and biology based on MLE values or inputs,
+  #     so this will warn if more realizations than those. Or should be flexible
+  #     to allow user-input of multiple iters (i.e. sampled from assessment 
+  #     uncertainty)
   out$iter <- .chk("run.iter", dms$iter == 1, msg_ok = "1 iteration",
     msg_bad = paste0(dms$iter, " iterations found; provide the point ",
       "estimate (1 iteration), e.g. iterMedians(run)."))
