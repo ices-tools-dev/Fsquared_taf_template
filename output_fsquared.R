@@ -16,9 +16,11 @@
 #===============================================================================
 
 # Before: data/input.rda, model/fsquared.rda
-# After:  output/refpts.csv              Blim, Btrigger, Fp05, Fmsy
+# After:  output/refpts.csv              Blim, Btrigger, Fp05, Fmsy, ranges
+#         output/settings.csv            simulation settings (config.R)
 #         output/projection_checks.csv   PASS/WARN/FAIL of simulation checks
-#         output/fgrid.csv               median catch, SSB and P(SB<Blim) by F
+#         output/fgrid.csv               5/50/95% catch, SSB, realised F and
+#                                        mean P(SB<Blim) by F target
 #         output/performance_tune.csv    all statistics at Fp05
 #         output/fsquared_output.rda     the above, for report.R
 
@@ -30,22 +32,23 @@ load_fsquared_packages(c("data.table", "mse", "msemodules"))
 
 source("utilities_fsquared.R")
 source("utilities_checks.R")
+source("utilities_tables.R")
 
 load("data/input.rda")
 load("model/fsquared.rda")
 
-# -- F GRID: median catch, SSB and mean P(SB<Blim) over pys, by F
+# -- SETTINGS used in the simulations (config.R, as validated by data.R)
+
+settings <- settings_table(mget(fsq_settings))
+
+# -- F GRID: 5%, 50% and 95% quantiles of catch, SSB and realised F (pooled
+# over iterations and pys), and mean P(SB<Blim), by F target
 
 perf <- performance(fgrid)
 # 'run' holds the names given in mps(): paste0("F", fg_mp)
 perf[, F := as.numeric(sub("^F", "", run))]
 
-fgrid_table <- merge(
-  dcast(perf[statistic %in% c("C", "SB"), .(data=median(data)),
-    by=.(F, statistic)], F ~ statistic, value.var="data"),
-  perf[statistic == "PBlim", .(PBlim=mean(data)), by=F], by="F")
-setnames(fgrid_table, c("C", "SB"), c("catch_median", "ssb_median"))
-setorder(fgrid_table, F)
+fgrid_table <- fgrid_summary(perf)
 
 # -- REFERENCE POINTS
 
@@ -57,6 +60,11 @@ PBlim_Fp05 <- mean(performance(tune)[statistic == "PBlim", data])
 # then capped at Fp05 as in the ICES guidelines
 Fmsy_uncapped <- fgrid_table[which.max(catch_median), F]
 Fmsy <- min(Fmsy_uncapped, Fp05)
+
+# Fmsy range: F giving >= 95% of the maximum median catch (EqSim), with
+# both bounds capped at Fp05
+frange <- pmin(fmsy_range(fgrid_table$F, fgrid_table$catch_median,
+  frac = 0.95), Fp05)
 
 # F giving P(SB<Blim) = 5% at constant F, without Btrigger
 F05_noAR <- args(control(tune0, "hcr"))$target
@@ -95,6 +103,8 @@ refpts_table <- data.frame(
   Fmsy = round(Fmsy, 3),
   Fmsy_uncapped = round(Fmsy_uncapped, 3),
   Fmsy_capped_by_Fp05 = Fmsy_uncapped > Fp05,
+  Fmsy_lower = round(frange[["lower"]], 3),
+  Fmsy_upper = round(frange[["upper"]], 3),
   F05_noAR = round(F05_noAR, 3),
   iterations = it,
   performance_years = paste(range(pys), collapse = "-"))
@@ -154,11 +164,12 @@ performance_tune <- as.data.frame(performance(tune)[,
   .(mean=mean(data), median=median(data)), by=.(statistic, name)])
 
 write.taf(refpts_table, file = "refpts.csv", dir = "output", quote = TRUE)
+write.taf(settings, dir = "output", quote = TRUE)
 write.taf(projection_checks, dir = "output", quote = TRUE)
 write.taf(as.data.frame(fgrid_table), file = "fgrid.csv", dir = "output")
 write.taf(performance_tune, dir = "output", quote = TRUE)
 
-save(refpts_table, projection_checks, fgrid_table, performance_tune, Fp05,
-  Fmsy, ssb_fp05, file = "output/fsquared_output.rda")
+save(refpts_table, settings, projection_checks, fgrid_table,
+  performance_tune, Fp05, Fmsy, ssb_fp05, file = "output/fsquared_output.rda")
 
 print(refpts_table)
