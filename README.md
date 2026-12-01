@@ -43,14 +43,23 @@ a *shortcut* management strategy evaluation of the ICES advice rule over
 a range of F targets. You need to run your assessment first (SAM, a4a,
 SS3, …), then use F² on its output.
 
-The template follows the [TAF](https://ices-taf.github.io/) structure,
-so a complete analysis runs with `taf.boot()` + `sourceTAF()`, inputs
-and settings are checked before anything is simulated, and every table
-and figure is written to `data/`, `output/` and `report/`.
+The template follows the
+[TAF](https://www.ices.dk/data/assessment-tools/Pages/transparent-assessment-framework.aspx)
+([R package](https://github.com/ices-tools-prod/TAF)) structure, so a
+complete analysis runs with `taf.boot()` + `sourceTAF()`, inputs and
+settings are checked before anything is simulated, and every table and
+figure is written to `data/`, `output/` and `report/`.
 
 **Authors**: Iago Mosqueira (WMR), John Trochta (IMR), Ernesto Jardim
 (IPMA), Arni Magnusson (SPC), Max Cardinale (SLU), Dorleta Garcia
 (ICES), Colin Millar (ICES).
+
+> ⚠️ **Testing status (December 2026).** This version has been run end
+> to end only on Windows 11 with R 4.5.3, the pinned FLR packages, the
+> example stock (North Sea sole), default settings and the quick mode
+> (10 iterations). Parts of this README not covered by that run are
+> marked **⚠️ Not yet tested**. Please report what works for you in the
+> [issues](https://github.com/ices-tools-dev/Fsquared_taf_template/issues).
 
 # Quick start
 
@@ -82,6 +91,9 @@ Sys.setenv(FSQ_QUICK = "false")# then: the full run (hours)
 sourceAll()                    # data, model, output, report
 ```
 
+> ⚠️ **Not yet tested:** the full run (`FSQ_QUICK = "false"`, \>= 500
+> iterations); its run time is an estimate.
+
 Results: `output/refpts.csv` (Fp05, Fmsy),
 `output/projection_checks.csv`, `data/input_checks.csv` and the figures
 in `report/`.
@@ -91,7 +103,7 @@ in `report/`.
 | Reference point | How F² computes it |
 |----|----|
 | **Fp05** | F target of the ICES advice rule (hockey stick with MSY Btrigger) for which the mean probability of SSB \< Blim over the performance years `pys` is 5%. Found by bisection (`tunebisect()`). |
-| **Fmsy** | F giving the maximum median long-term catch at constant F (no Btrigger), from a grid of F values (`fg_mp`), **capped at Fp05** as in the ICES guidelines. |
+| **Fmsy** | F giving the maximum median long-term catch at constant F (no Btrigger), from a grid of F values (`fg_mp`), **capped at Fp05** as in the ICES guidelines. ⚠️ The capping has not yet been triggered in a test run (Fmsy \< Fp05 in the example). |
 | F05 without AR | F giving 5% risk at constant F; reported for reference and used to start the Fp05 search. |
 
 ## Simulation set-up
@@ -150,6 +162,10 @@ a message naming the problem.
 
 ## Getting `run` from your assessment
 
+> ⚠️ **Not yet tested:** none of these conversions has been run with
+> this template. They follow the SAM and a4a TAF templates and the
+> `ss3om` package; check the result with the input checks in `data.R`.
+
 ``` r
 # SAM (stockassessment), as in the SAM TAF template
 library(FLfse)
@@ -196,6 +212,11 @@ checked by `check_settings()` and `check_refpts()`.
 | `it` | `max(25, 50 * cores)` | Iterations; **\>= 500 for advice** |
 | `seed` | 987 | Random seed |
 
+> ⚠️ **Not yet tested:** only the defaults above have been run.
+> Untested: `srmodels` other than `"segreg"` (alone or several
+> together); `sr_years` shorter than all years; `sr_rho = 0`;
+> `conditioning_fun = "geomean"` or `"sample"`; `cores = 1`.
+
 ## Lags: describing your advice cycle
 
 `dl`, `ml` and `af` are key parameters: they define far how behind our
@@ -216,12 +237,15 @@ timetable:
 
 ### Common scenarios
 
-| Advice cycle | `dl` | `ml` | `af` |
-|----|----|----|----|
-| Assessment in year y with catch data to y-1, advice for y+1 (most ICES stocks) | 1 | 1 | 1 |
-| As above, but advice given every two years (biennial advice) | 1 | 1 | 2 |
-| In-year advice: assessment early in y with data to y-1, TAC for y (e.g. in-season advice) | 1 | 0 | 1 |
-| Catch data only available two years late, advice for the next year | 2 | 1 | 1 |
+| Advice cycle | `dl` | `ml` | `af` | Tested |
+|----|----|----|----|----|
+| Assessment in year y with catch data to y-1, advice for y+1 (most ICES stocks) | 1 | 1 | 1 | Yes: quick run (10 iterations), example stock |
+| As above, but advice given every two years (biennial advice) | 1 | 1 | 2 | No |
+| Catch data only available two years late, advice for the next year | 2 | 1 | 1 | Quick run only, before the Fp05 search fix |
+
+In-year advice (assessment early in year y, TAC for the same year y,
+i.e. `ml = 0`) cannot be simulated: `mse` requires
+`management_lag >= 1`, and the input checks stop the run if `ml` is 0.
 
 An in-year survey does not change `dl` in this shortcut MSE, because the
 shortcut estimates SSB in the last data year. Its benefit can instead be
@@ -272,6 +296,10 @@ adding checks.
   \<= 0.01.
 - **Fmsy not at the edge** of `fg_mp`, and Fp05 inside the grid.
 
+All of these ran in the quick test, but only the Monte Carlo error check
+has been seen to warn. ⚠️ **Not yet tested:** the warnings of the other
+checks.
+
 # Installation
 
 F² depends on FLR packages that change frequently and are rarely tagged.
@@ -294,6 +322,10 @@ r-universe always serves the latest versions. `data.R` compares them
 with `boot/SOFTWARE.bib` and stops if a package is missing or older, and
 warns if it is newer than validated. You can run the check yourself:
 
+> ⚠️ **Not yet tested:** a fresh installation with these commands. The
+> template was run with packages installed in October 2026, which match
+> the pins; the warning for newer versions has not been triggered yet.
+
 ``` r
 source("utilities_software.R")
 check_fsquared_software()
@@ -312,6 +344,10 @@ taf.boot(software = TRUE)
 This compiles from source, which on Windows needs
 [Rtools](https://cran.r-project.org/bin/windows/Rtools/), and takes a
 while.
+
+> ⚠️ **Not yet tested:** `taf.boot(software = TRUE)` with this
+> `SOFTWARE.bib`, i.e. building the pinned commits and loading them from
+> `boot/library`.
 
 # Operational guidance
 
@@ -335,6 +371,10 @@ plan(sequential)
 Progress bars come from `progressr`; turn them off with
 `handlers(global = FALSE)`.
 
+> ⚠️ **Not yet tested:** `multicore` on Linux, macOS, running
+> sequentially, and turning off progress bars. Only `multisession` on
+> Windows (4 workers) has been run.
+
 ## Unit tests
 
 ``` sh
@@ -343,7 +383,10 @@ Rscript tests/run_tests.R
 
 The tests check that the input checks catch broken inputs and that every
 FLR package used is pinned. They run in about a minute and need only
-`FLCore`, `FLSRTMB` and `testthat`.
+`FLCore`, `FLSRTMB`, `parallelly` and `testthat`.
+
+> ⚠️ **Not yet tested:** running the tests in an R library holding only
+> these packages; they were run with the full FLR stack installed.
 
 # Technical notes
 
@@ -376,6 +419,9 @@ sims <- stk + simulate(fit, 500)
 bcv_sa <- c(sqrt(iterVars(log(ssb(sims)[, ac(dy)]))))
 ```
 
+> ⚠️ **Not yet tested:** neither snippet has been run on a real SAM or
+> a4a fit.
+
 A consistent retrospective pattern (Mohn’s ρ) indicates bias that the
 shortcut does not represent; consider it in sensitivity runs. For the
 error on F, the ICES EqSim defaults are `fcv_sa = 0.212` and
@@ -390,12 +436,16 @@ error on F, the ICES EqSim defaults are `fcv_sa = 0.212` and
   [Installation](#installation).
 - **P(SSB \< Blim) \> 0 with F = 0**: Blim is not consistent with the SR
   model. Revisit Blim, `srmodels` or `sr_years`.
-- **Tuning does not reach 5%**: Fp05 may lie outside the tuning
-  interval, or `it` is too small. Increase `it`; check
-  `output/fgrid.csv`.
+- **`model.R` stops with “… lies outside the tuning range”**: the F
+  giving 5% risk is outside the search range. Widen it in
+  `model_fsquared.R` (`tune_range`, or the range of `tune0`); check
+  `output/fgrid.csv` from a quick run. ⚠️ Not yet tested: this message
+  has not been triggered since the fix.
+- **Tuning reached 5% only roughly**: `it` is too small; increase it.
 - **Fmsy at the edge of the grid**: extend `fg_mp`.
 - **Different results on another computer**: compare
-  `data/software.csv`, or use `taf.boot(software = TRUE)`.
+  `data/software.csv`, or use `taf.boot(software = TRUE)` (⚠️ not yet
+  tested).
 
 # Asking for help
 

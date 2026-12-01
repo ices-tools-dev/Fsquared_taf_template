@@ -149,9 +149,9 @@ check_settings <- function(s, run) {
     msg_ok = paste0("iy = ", s$iy),
     msg_bad = paste0("iy (", s$iy, ") must be a year in run (", dms$minyear,
       "-", dms$maxyear, ")"))
-  out$lags <- .chk("settings.lags", isint(s$dl) && isint(s$ml) &&
+  out$lags <- .chk("settings.lags", isint(s$dl) && isint(s$ml, 1) &&
     isint(s$af, 1), msg_ok = paste0("dl=", s$dl, ", ml=", s$ml, ", af=", s$af),
-    msg_bad = "dl and ml must be integers >= 0, af an integer >= 1")
+    msg_bad = "dl must be an integer >= 0, ml and af integers >= 1 (mse needs management_lag >= 1)")
   out$fy <- .chk("settings.fy", isint(s$fy) && s$fy > s$iy,
     msg_ok = paste0(s$fy - s$iy, " projection years"),
     msg_bad = "fy must be a year after iy")
