@@ -59,8 +59,8 @@ pys <- seq(fy - 5, fy)
 # Supported by bootstrapSR(): "segreg", "bevholt", "ricker"
 srmodels <- c("segreg")
 
-# Years of SR pairs used to fit the SR model(s). Restrict this if the
-# recruitment diagnostics (data/diag_recruitment.csv) show a regime shift
+# Years of SR pairs used to fit the SR model(s). Restrict this to one
+# regime if recruitment productivity has shifted
 sr_years <- seq(dims(run)$minyear, iy)
 
 # Years used to compute SPR0 for the SR model
@@ -77,9 +77,9 @@ sr_rho <- NULL
 # selectivity
 conditioning_ny <- 5
 
-# How those years are used: "mean" (fixed average, EQSIM-like constant
-# biology) or "sample" (resample years per iteration, keeps inter-annual
-# variability). See data/diag_biology.csv
+# How those years are used: "mean" (fixed average) or "sample"
+# (resample years per iteration, as EqSim does; keeps inter-annual
+# variability)
 conditioning_fun <- "mean"
 
 # -- MANAGEMENT PROCEDURE

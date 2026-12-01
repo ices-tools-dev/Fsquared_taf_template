@@ -1,464 +1,409 @@
 
-# `Fsquared`: FLR toolset for calculating ICES’ F-based reference points
+- [`Fsquared`: ICES F reference points (Fp05, Fmsy) with FLR, as a TAF
+  template](#fsquared-ices-f-reference-points-fp05-fmsy-with-flr-as-a-taf-template)
+- [Quick start](#quick-start)
+- [What F² computes](#what-f²-computes)
+  - [Simulation set-up](#simulation-set-up)
+- [Structure of the template](#structure-of-the-template)
+- [Inputs: what F² needs from your
+  assessment](#inputs-what-f²-needs-from-your-assessment)
+  - [Getting `run` from your
+    assessment](#getting-run-from-your-assessment)
+- [Settings](#settings)
+  - [Lags: describing your advice
+    cycle](#lags-describing-your-advice-cycle)
+- [Checks](#checks)
+  - [Input checks
+    (`data/input_checks.csv`)](#input-checks-datainput_checkscsv)
+  - [Projection checks (`output/projection_checks.csv`,
+    `report/om_*.png`)](#projection-checks-outputprojection_checkscsv-reportom_png)
+- [Installation](#installation)
+  - [Option 1, quick: binaries from
+    r-universe](#option-1-quick-binaries-from-r-universe)
+  - [Option 2, reproducible: the pinned
+    versions](#option-2-reproducible-the-pinned-versions)
+- [Operational guidance](#operational-guidance)
+  - [Test first, then run in full](#test-first-then-run-in-full)
+  - [Parallel computing](#parallel-computing)
+  - [Unit tests](#unit-tests)
+- [Technical notes](#technical-notes)
+  - [`bias.correct` in `rlnormar1()`](#biascorrect-in-rlnormar1)
+  - [Setting the shortcut assessment error (SUGGESTED - NOT
+    STANDARD)](#setting-the-shortcut-assessment-error-suggested---not-standard)
+- [Troubleshooting](#troubleshooting)
+- [Asking for help](#asking-for-help)
 
-# Authors
+# `Fsquared`: ICES F reference points (Fp05, Fmsy) with FLR, as a TAF template
 
-- Iago Mosqueira (WMR) <iago.mosqueira@wur.nl>
-- John Trochta (IMR) <john.tyler.trochta@hi.no>
-- Ernesto Jardim (IPMA) <ernesto.jardim@ipma.pt>
-- Arni Magnusson (SPC) <arnim@spc.int>
-- Max Cardinale (SLU) <massimiliano.cardinale@slu.se>
-- Dorleta Garcia (ICES) <dorleta.garcia@ices.dk>
-- Colin Millar (ICES) <colin.millar@ices.dk>
+`Fsquared` (F²) estimates the fishing mortality reference points used in
+the ICES advice rule, **Fp05** and **Fmsy**, for an age-structured
+stock. It takes as input an `FLStock` containing the inputs and outputs
+of your stock assessment, builds a stochastic operating model, and runs
+a *shortcut* management strategy evaluation of the ICES advice rule over
+a range of F targets. You need to run your assessment first (SAM, a4a,
+SS3, …), then use F² on its output.
 
-# Installation
+The template follows the [TAF](https://ices-taf.github.io/) structure,
+so a complete analysis runs with `taf.boot()` + `sourceTAF()`, inputs
+and settings are checked before anything is simulated, and every table
+and figure is written to `data/`, `output/` and `report/`.
 
-Packages required to run this analysis (`mse`, `msemodules`, `mseviz`,
-`FLSRTMB` and their dependencies) can be installed from the relevant
-repositories by executing the following code:
+**Authors**: Iago Mosqueira (WMR), John Trochta (IMR), Ernesto Jardim
+(IPMA), Arni Magnusson (SPC), Max Cardinale (SLU), Dorleta Garcia
+(ICES), Colin Millar (ICES).
 
-``` r
-install.packages("TAF", repos="https://cloud.r-project.org")
+# Quick start
 
-pkgs <- TAF::deps()
-
-install.packages(pkgs, repos=c(FLR="https://flr.r-universe.dev",
-  CRAN="https://cloud.r-project.org"))
-```
-
-The minimum versions needed are stored in the `boot/SOFTWARE.bib` file.
-A check can be carried out on whether the versions available in the
-system are up to date to those by calling
+1.  **Install** R (\>= 4.2), TAF and the FLR packages (see
+    [Installation](#installation)).
+2.  **Get the template**: download or clone this repository, open R in
+    its root folder, and check your packages against the validated
+    versions:
+    `source("utilities_software.R"); check_fsquared_software()`.
+3.  **Add your stock**: replace `boot/initial/data/run.rda` with a file
+    holding your assessment as an `FLStock` called `run` (see
+    [Inputs](#inputs-what-f²-needs-from-your-assessment)), and update
+    `boot/DATA.bib`.
+4.  **Edit `config.R`**: at least `Blim`, `Btrigger`, `srmodels` and the
+    lags `dl`, `ml`, `af` (lines marked `EDIT`).
+5.  **Run**:
 
 ``` r
 library(TAF)
-check.software()
+taf.boot(software = FALSE)    # copy boot/initial/data -> boot/data
+
+Sys.setenv(FSQ_QUICK = "true") # first: 10 iterations, short grid (minutes)
+sourceTAF("data")              # input checks, stops on problems
+sourceTAF("model")
+sourceTAF("output")
+sourceTAF("report")
+
+Sys.setenv(FSQ_QUICK = "false")# then: the full run (hours)
+sourceAll()                    # data, model, output, report
 ```
 
-## Progress
+Results: `output/refpts.csv` (Fp05, Fmsy),
+`output/projection_checks.csv`, `data/input_checks.csv` and the figures
+in `report/`.
 
-The `mse` package makes use of `progressr`, if available, to report on
-the progress of simulation runs. Standard progress bars are used by
-default as defined in the local `.Rprofile` file. To switch them off
-please run
+# What F² computes
+
+| Reference point | How F² computes it |
+|----|----|
+| **Fp05** | F target of the ICES advice rule (hockey stick with MSY Btrigger) for which the mean probability of SSB \< Blim over the performance years `pys` is 5%. Found by bisection (`tunebisect()`). |
+| **Fmsy** | F giving the maximum median long-term catch at constant F (no Btrigger), from a grid of F values (`fg_mp`), **capped at Fp05** as in the ICES guidelines. |
+| F05 without AR | F giving 5% risk at constant F; reported for reference and used to start the Fp05 search. |
+
+## Simulation set-up
+
+- **Operating model (OM)**: the assessment `FLStock` replicated `it`
+  times. Recruitment from stock–recruitment models bootstrapped with
+  `FLSRTMB::bootstrapSR()` (best model by likelihood per iteration) with
+  log-normal AR(1) deviances (default). Future weights, maturity, M and
+  selectivity from the last `conditioning_ny` years, averaged or
+  resampled.
+- **Management procedure (MP)**, the ICES advice cycle:
+  - *Estimation* (`shortcut.sa`): the “assessment” is the OM SSB with
+    log-normal error of CV `bcv_sa`; there is no observation error
+    model.
+  - *HCR* (`hockeystick.hcr`): ICES advice rule, F target reduced
+    linearly below Btrigger.
+  - *Implementation* (`tac.is`): short-term forecast to the advice year,
+    with geometric-mean recruitment (`recyrs_mp`) and error on F
+    (`fcv_sa`, `fphi_sa`), giving a TAC that is applied to the OM.
+- Lags: data lag `dl`, management lag `ml`, advice every `af` years.
+
+# Structure of the template
+
+| File | Stage | What it does |
+|----|----|----|
+| `boot/initial/data/run.rda` | input | Your assessment `FLStock` `run` (+ optional `refpts`) |
+| `boot/DATA.bib` | input | Declares the input file for TAF |
+| `boot/SOFTWARE.bib` | input | FLR packages pinned to validated versions |
+| **`config.R`** | input | **All user settings, the only script you normally edit** |
+| `data.R` | data | Software check, input checks |
+| `model.R` → `model_fsquared.R` | model | OM conditioning, OM checks, F grid, Fp05 tuning |
+| `output.R` → `output_fsquared.R` | output | Fmsy, Fp05, projection checks, tables |
+| `report.R` → `report_fsquared.R` | report | Figures |
+| `utilities_checks.R` |  | Input and settings checks |
+| `utilities_software.R` |  | Package loading and version checks |
+| `utilities_fsquared.R` |  | ICES performance statistics (`icestats`) |
+| `tests/` |  | Unit tests (`Rscript tests/run_tests.R`) |
+
+# Inputs: what F² needs from your assessment
+
+`boot/data/run.rda` must contain an `FLStock` called **`run`** with
+
+- the assessment **point estimates** (1 iteration), a single unit,
+  season and area;
+- complete (no `NA`), non-negative `stock.n`, `harvest`, `m`, `mat`,
+  `stock.wt`, `catch.n`, `catch.wt`, `landings.n`, `landings.wt`,
+  `discards.n`, `discards.wt`, `harvest.spwn`, `m.spwn` for **all**
+  years. Stocks without discards need `discards.n = 0`, not `NA`;
+- `units(harvest(run))` equal to `"f"`, a valid `minfbar`–`maxfbar`
+  range and, usually, a plus group;
+- optionally an `FLPar` called `refpts` with `Blim` and `Btrigger`, used
+  only to cross-check the values in `config.R`.
+
+`data.R` checks all of this (see `data/input_checks.csv`) and stops with
+a message naming the problem.
+
+## Getting `run` from your assessment
 
 ``` r
-handlers(global=FALSE)
+# SAM (stockassessment), as in the SAM TAF template
+library(FLfse)
+run <- SAM2FLStock(fit, catch_estimate = TRUE)
+
+# a4a, as in the a4a TAF template (model.R already creates 'run')
+run <- stk + fit
+
+# SS3: read the model folder; check seasons/units are collapsed
+library(ss3om)
+run <- readFLSss3("path/to/ss3/run")
+
+# Any of the above, then
+units(harvest(run)) <- "f"
+refpts <- FLPar(Blim = 30828, Btrigger = 42838)
+save(run, refpts, file = "boot/initial/data/run.rda")
 ```
 
-# Introduction
+# Settings
 
-This tutorial demonstrates the setting up and running of the `Fsquared`
-simulation modeling toolset for calculating ICES fishing mortality
-reference points (Fp05 and Fmsy) using the
-[mse](https://flr-project.org/mse) package. This toolset comprises R
-scripts structured according to the TAF system. The code within these R
-scripts was adapted from the toolset developed for ICES WKREBUILD2, for
-which a tutorial is available that describes setting up, running, and
-summarising results of simulations
-([here](https://htmlpreview.github.io/?https://github.com/ices-tools-prod/WKREBUILD_toolset/blob/main/tutorial.html)).
-We refer users to the WKREBUILD2 tutorial for further details not
-covered in this tutorial.
+All in `config.R`, which can use `run` to derive defaults. They are
+checked by `check_settings()` and `check_refpts()`.
 
-# Workflow
+| Setting | Default | Meaning |
+|----|----|----|
+| `Blim`, `Btrigger` | **EDIT** | Biomass reference points, units of `ssb(run)` |
+| `stkname` | `name(run)` | Stock name |
+| `iy` | last year of `run` | First (intermediate) year of projections |
+| `dl`, `ml`, `af` | 1, 1, 1 | Data lag, management lag, advice frequency. **Review for every stock**, see [Lags](#lags-describing-your-advice-cycle) |
+| `dy` | `iy - dl` | Last data year |
+| `fy` | `iy + 50` | Final projection year |
+| `pys` | last 6 years | Years over which risk and catch are evaluated |
+| `srmodels` | `"segreg"` | Any of `"segreg"`, `"bevholt"`, `"ricker"` |
+| `sr_years` | all years | SR pairs used to fit the SR model |
+| `spryrs` | all years | Years for SPR0 |
+| `sr_rho` | `NULL` | `NULL`: AR(1) with estimated ρ; `0`: no autocorrelation |
+| `conditioning_ny` | 5 | Recent years used for future biology and selectivity |
+| `conditioning_fun` | `"mean"` | `"mean"`, `"geomean"` or `"sample"` (resample years) |
+| `bcv_sa` | 0.5 | CV of the error on SSB in the shortcut assessment |
+| `fcv_sa`, `fphi_sa` | 0.5, 0 | CV and autocorrelation of the error on F |
+| `recyrs_mp` | -2 | Years of recruitment for the forecast geometric mean |
+| `cores` | 60% of cores | Parallel workers |
+| `fg_mp` | 0–1.5 | F grid for Fmsy |
+| `it` | `max(25, 50 * cores)` | Iterations; **\>= 500 for advice** |
+| `seed` | 987 | Random seed |
 
-At the heart of this toolset is a shortcut MSE framework that introduces
-some level of estimation error from the management procedure stock
-assessment model and, uses a short-term forecast to bridge the data and
-management lags, as it is commonly done for advice in ICES.
+## Lags: describing your advice cycle
 
-`model_fsquared.R` sets up and runs the shortcut MSE, generally in these
-steps:
+`dl`, `ml` and `af` are key parameters: they define far how behind our
+perception of the stock is behind the TACs, and thus **affect Fp05**.
+Every extra year between the last data and the year the TAC allows a
+wider gap between the true stock status and what the advice assumed, and
+longer lags can give higher P(SSB \< Blim) at a given F, and lower Fp05.
+**Copying another stock’s values, or keeping the defaults unchecked, can
+bias the reference points.** Check them against your working group’s
+timetable:
 
-1.  Set simulation parameters such as the number of iterations and
-    projection years.
-2.  Configure and/or condition parameters of the operating model (OM)
-    and the management procedure (MP).
-3.  Run closed loop simulations of the standard ICES advice rule
-    parameterized by the MSY Btrigger over a range of Ftarget values.
-4.  Derive equilibrium distributions of stock quantities (spawning
-    biomass, catches, etc.) for each Ftarget and calculate ICES’ Fp05
-    and Fmsy reference points.
+- **`dl` (data lag)**: years from the last year of catch data to the
+  year the assessment is carried out.
+- **`ml` (management lag)**: years from the assessment to the year the
+  advice (TAC) applies to.
+- **`af` (frequency)**: years between assessments; the TAC is held for
+  `af` years.
 
-- Run first with it = cores, so that the call to mps() runs in parallel
+### Common scenarios
 
-# Summary and default assumptions of tool
+| Advice cycle | `dl` | `ml` | `af` |
+|----|----|----|----|
+| Assessment in year y with catch data to y-1, advice for y+1 (most ICES stocks) | 1 | 1 | 1 |
+| As above, but advice given every two years (biennial advice) | 1 | 1 | 2 |
+| In-year advice: assessment early in y with data to y-1, TAC for y (e.g. in-season advice) | 1 | 0 | 1 |
+| Catch data only available two years late, advice for the next year | 2 | 1 | 1 |
 
-- Operating model (om)
-  - Future weights, maturity, and exploitation pattern is the average of
-    the most recent 5 years (EQSIM default)
-- Observation error model (oem)
-  - No explicit OEM (i.e. perfect observations of spawning biomass)
-- Management procedure (mp)
-  - Estimation model (est)
-    - Default CV (normal distribution) of ‘estimated’ log(SB) is 0
-      (generated from function `shortcut_devs()`); suggested starting
-      CV=0.1
-  - Harvest control rule (hcr)
-    - Input ‘estimated’ SB from preceding year (i.e. data_lag=1) into
-      ICES advice rule to obtain target F in the next year
-      (i.e. management_lag=1)
-    - Target F corresponds to fbar, with the fbar age range specified in
-      the input `FLStock` object
-  - Implementation system (isys)
-    - Short-term forecast that uses geometric mean of recruitment from
-      the 3 most years
-    - Applies Target F from hcr with multiplicative errors on
-      ‘estimated’ SSB to calculate TAC
-    - Multiplicative errors on target F are generated as normally
-      distributed and autocorrelated log(F) values from
-      `shortcut_devs()`; default arguments are normal CV=0.212 and
-      autocorrelation coefficient=0.423
-    - TAC from this forecast is applied to OM stock
-- Implementation error model (IEM)
-  - No explicit IEM
+An in-year survey does not change `dl` in this shortcut MSE, because the
+shortcut estimates SSB in the last data year. Its benefit can instead be
+reflected in a smaller `bcv_sa`. `iy` is the year of the first simulated
+assessment; it only affects the start of the projections, not the
+long-term reference points.
 
-# Prerequisites
+# Checks
 
-- R (\>= 4.2 recommended)
-- FLR packages: `mse`, `msemodules`, `FLSRTMB` (and their dependencies)
-- Local helper scripts: `utilities_fsquared.R`
-- Example assessment results/objects: `boot/data/sol274.rda`
+F² checks its inputs before simulating, and the simulations afterwards.
+Input checks can stop the run; projection checks only warn.
 
-# Example: North Sea plaice assessed with SAM
+## Input checks (`data/input_checks.csv`)
 
-Below are condensed code snippets extracted from `model_fsquared.R`.
+Each check is `PASS`, `WARN` or `FAIL`; any `FAIL` stops `data.R`.
+Checks are of two kinds only:
 
-## Specifying simulation parameters
+- **`FAIL`: preconditions.** Without them the code stops or returns
+  wrong results without an error:
+  - **FLStock**: class; one iteration, unit, season and area; no `NA` or
+    negative values in any slot used; maturity and spawning fractions
+    within \[0, 1\], with some mature ages; `harvest` units; fbar range;
+    SSB and recruitment \> 0.
+  - **Settings**: all present; years, lags, SR models, `sr_rho`,
+    conditioning options, CVs, F grid, iterations and cores within what
+    the functions accept.
+  - **Reference points**: Blim and Btrigger are single positive numbers.
+- **`WARN`: ICES guidance and consistency.** The analysis runs but may
+  not follow ICES practice: `bcv_sa = 0` (no assessment error), fewer
+  than 500 iterations, Blim not below Btrigger, Blim outside the
+  observed SSB range (often a units error), Blim/Btrigger different from
+  the `refpts` stored with the input.
+
+Each check in `utilities_checks.R` is marked `[A]` (precondition) or
+`[B]` (guidance) with its reason. Please follow the same rule when
+adding checks.
+
+## Projection checks (`output/projection_checks.csv`, `report/om_*.png`)
+
+- **P(SSB \< Blim) with F = 0** should stay near 0; otherwise Blim and
+  the SR model are inconsistent.
+- **Recruitment at historical SSB** should resemble historical
+  recruitment.
+- **Inter-annual change in SSB** should be small in `pys`; otherwise
+  increase `fy`.
+- **Tuning** reached P(SSB \< Blim) = 5% within tolerance.
+- **Monte Carlo error** of P(SSB \< Blim): increase `it` until 2 × SE
+  \<= 0.01.
+- **Fmsy not at the edge** of `fg_mp`, and Fp05 inside the grid.
+
+# Installation
+
+F² depends on FLR packages that change frequently and are rarely tagged.
+`boot/SOFTWARE.bib` therefore pins each package to the **commit
+validated with this template** (WKTSAT3, December 2026). There are two
+ways to install.
+
+## Option 1, quick: binaries from r-universe
 
 ``` r
-library(mse)    # Contains MSE functionality (shortcut or full-feedback)
-library(msemodules)
-library(FLSRTMB)# SR estimation and uncertainty simulation
+install.packages(c("TAF", "testthat"), repos = "https://cloud.r-project.org")
 
-# Local helpers (adjust paths as needed)
-source("utilities_fsquared.R")
-
-# Load stock assessment results (toy example, AAP model with increased F)
-# 'run' should be an FLStock-like or assessment object used downstream.
-load("boot/data/sol274.rda")
-
-# Key simulation parameters
-stkname <- "sol.27.4"
-srmodels <- c("segreg")          
-iy <- 2022           # Starting year of projection period                 
-dy <- iy - 1         # Current data year (i.e. when observations last collected)
-fy <- 2055           # Final year of projection period               
-it <- 5              # Number of iterations (i.e. individual projections)
-set.seed(987)        # Fixed for reproducibility during initial testing
-conditioning_ny <- 5 # Number of years in tail of historical period used to project biology and exploitation         
-bcv_sa <- 0.10       # CV of shortcut errors on log(SSB)
-fcv_sa <- 0.10       # CV of shortcut errors on log(F)
-fphi_sa <- 0.0       # Autocorrelation coefficient of shortcut errors on log(F)
-fg_mp <- seq(0, 1.5, length=51) 
-recyrs_mp <- -2      # Maximum lags indicating start of recent historical recruitment for which geometric mean is taken to use in short term forecast          
+install.packages(c("FLCore", "ggplotFL", "FLasher", "FLBRP", "FLSRTMB", "mse",
+  "msemodules", "mseviz"),
+  repos = c(FLR = "https://flr.r-universe.dev",
+    CRAN = "https://cloud.r-project.org"))
 ```
 
-What these settings mean:
-
-- `srmodels` specifies the functional forms to estimate and bootstrap
-  from in OM.  
-- `iy`, `dy`, `fy` define the initial year, last year of observations,
-  and final year of the MSE projection period.  
-- `it` controls how many stochastic replicates are run in the OM.
-- `conditioning_ny` specifies number of years backward from `dy` to use
-  for conditioning future weights, maturity, and exploitation
-  patterns.  
-- `bcv_sa` the CV of estimation uncertainty on SB in the shortcut
-  estimator.  
-- `fg_mp` is the grid of candidate F targets you will test.  
-- `recyrs_mp` is the range of years (from current assessment year) to
-  take geometric mean of recruitment; used in short-term forecast within
-  `isys`.
-
-## Conditioning stock-recruitment
-
-The default approach is estimate SR parameters via bootstrapping and
-select the model with the largest log-likelihood via `FLSRTMB`:
+r-universe always serves the latest versions. `data.R` compares them
+with `boot/SOFTWARE.bib` and stops if a package is missing or older, and
+warns if it is newer than validated. You can run the check yourself:
 
 ``` r
-spryrs <- ac(2018:2022) # years to compute mean SPR0
-
-# Estimate SR parameters by bootstrapping and model selection
-srpars <- bootstrapSR(
-  run,
-  iters = it,
-  spr0  = mean(spr0y(run)[, spryrs]),
-  models = srmodels
-)
-
-# Generate future recruitment deviances (autocorrelated lognormal)
-srdevs <- rlnormar1(
-  sdlog = srpars$sigmaR,
-  rho = srpars$rho,
-  years = seq(dy, fy),
-  bias.correct = FALSE
-)               
+source("utilities_software.R")
+check_fsquared_software()
 ```
 
-**TODO: Double check this is accurate and specify further** Key
-functions (briefly):  
-- `spr0y(run)`: computes spawning-per-recruit (SPR0) by year from the
-assessment object.  
-- `bootstrapSR(...)`: fits specified SR models across bootstrap
-resamples, returning chosen parameters (e.g., s, sigmaR, rho).  
-- `rlnormar1(...)`: simulates autocorrelated lognormal deviates with
-AR(1) structure given `sdlog` and `rho`.
+## Option 2, reproducible: the pinned versions
 
-Notes:  
-- $\sigma_R$ controls recruitment variability; $\rho$ controls temporal
-autocorrelation (AR(1)).  
-- `spr0` is used by certain SR models for scaling.  
-- **Importantly, `bias.correct` should always be explicitly specified,
-and usually will be FALSE as it is in this example, but please read the
-[How to specify
-`bias.correct`](#how-to-specify-bias-correct-argument-in-rlnormar1-function)
-section below.**
-
-## Creating the OM object (`FLom` class)
-
-Key functions:  
-- `FLom(...)`: creates an Operating Model object combining
-stock-specific biology (stock weights, maturity, etc.), reference
-points, SR model(s) and parameters, and recruitment deviances.  
-- `propagate(run, it)`: replicates the `run` object for `it` number of
-iterations.  
-- `fwdWindow(...)`: extends the year range of the `om` object to the end
-of projection period (year `fy`), carrying forward the mean of the most
-recent `conditioning_ny` years.
+For benchmarks and final advice, install exactly the pinned commits into
+`boot/library`. The scripts then load packages from there automatically.
 
 ``` r
-# 'refpts' should contain reference points such as Fmsy and Btrigger
-# If 'refpts' is defined in your environment (from your assessment or SS3), use it here.
-# In many workflows, refpts() are derived from a fitted SR and SPR analyses.
-
-# Build the OM
-om <- FLom(
-  stock = propagate(run, it),  # replicate stock object across iterations
-  refpts = refpts,             # must include Fmsy, Btrigger (etc.)
-  model = "mixedsrr",          # SR model type used in the OM
-  params = srpars,             # SR parameters
-  deviances = srdevs,          # recruitment deviances
-  name = stkname
-)
-
-# Extend OM into the future, conditioning on the mean of recent years
-# The `fun` argument can be one of c("mean", "geomean", "sample")
-om <- fwdWindow(om, end = fy, nsq = conditioning_ny, fun = "mean")
+library(TAF)
+taf.boot(software = TRUE)
 ```
 
-## Specifying Management Procedure (MP)
-
-The MP is consists of three modules, specified as elements within the
-`mpCtrl` class:  
-- Estimation (`est`): a shortcut stock assessment (with SSB
-uncertainty). - HCR (`hcr`): hockey-stick rule mapping SSB to a target F
-with a trigger (Btrigger) and minimum (min) floor.  
-- Implementation system (`isys`): TAC setting via a one-year short-term
-forecast.
-
-``` r
-# General MSE arguments: timing and lags
-mseargs <- list(
-  iy = iy, fy = fy,      # start and end of projections
-  data_lag = 1,          # 1-year lag between observation and availability
-  management_lag = 1,    # 1-year lead from advice to implementation
-  frq = 1                # annual frequency of advice
-)
-
-# Shortcut estimator uncertainty (normal deviances on log(SSB) and log(F))
-# To check default arguments, type `msemodules:::shortcut_devs` in your console)
-sdevs <- shortcut_devs(om, SSBcv=bcv_sa, Fcv=fcv_sa, Fphi=fphi_sa)
-
-# Define the ICES-style advice rule
-arule <- mpCtrl(list(
-  # Estimation: shortcut SA with SSB deviances
-  est = mseCtrl(
-    method = shortcut.sa,
-    args = list(SSBdevs = sdevs$SSB)
-  ),
-  # HCR: hockey-stick maps ssb -> fbar with lim, trigger, target, min
-  hcr = mseCtrl(
-    method = hockeystick.hcr,
-    args = list(
-      lim = 0,  # 0 means the origin; when testing ICES AR, this may equal Blim 
-      trigger = refpts(om)$Btrigger,
-      target = refpts(om)$Fmsy,
-      min = 0,
-      metric = "ssb",
-      output = "fbar"
-    )
-  ),
-  # Implementation system: TAC based on F
-  isys = mseCtrl(
-    method = tac.is,
-    args = list(recyrs = recyrs_mp, Fdevs=sdevs$F)
-  )
-))
-```
-
-Key functions:  
-- `shortcut_devs(om, SSBcv)`: simulates estimation uncertainty in SSB
-(and optionally F).  
-- `mpCtrl(list(...))`: bundles MP modules needed for the shortcut MSE:
-estimation (est), HCR (hcr), and implementation system (isys) models.  
-- `mseCtrl(method=..., args=list(...))`: defines one module of the MP by
-defining a method (function) and arguments to this method.  
-- `shortcut.sa`: internal function of `mse` that multiplies estimation
-errors to SSB from the OM to obtain ‘estimated’ SSB.  
-- `hockeystick.hcr`: internal function of `mse` that implements the ICES
-standard hockey-stick HCR that maps SSB to an F target. The ICES
-standard HCR sets F target to Fmsy if SSB ≥ trigger, and linearly
-reduces F target down to lim if SSB \< trigger.  
-- `tac.is`: internal function of `mse` that calculates a catch advice
-(TAC) by projecting F target with ‘estimated’ SSB in the current year
-and short-term recruitment assumptions.
-
-## Running the F grid
-
-We define and run simulations of a grid of candidate F targets and run
-the MSE for each value.
-
-``` r
-# Candidate F targets to test
-fg <- list(target = fg_mp)
-
-# Run MSEs over the F target grid
-fgrid <- mps(
-  om,
-  ctrl = arule,
-  args = mseargs,
-  hcr = fg,
-  names = paste0("F", fg_mp)
-)
-
-# 'fgrid' is typically a list-like object with outputs per F target
-```
-
-Key functions:  
-- `mps(om, ctrl, args, hcr, names)`: runs multiple MSEs varying
-specified HCR parameters; here we vary the target F.
-
-## Inspecting results (quick checks)
-
-Below are minimal examples to extract and visualize a few quantities.
-Adapt as needed to your object classes.
-
-``` r
-# Example: list available runs
-names(fgrid)
-
-# Plots summary
-plot(om, fgrid)
-
-# Computs average performance over the projection years (pys)
-performance(fgrid) <- performance(fgrid, statistics=icestats["PBlim"], year=pys,
-  type="arule")
-```
-
-## Troubleshooting and tips
-
-- Missing reference points: ensure `refpts` includes at least `Fmsy` and
-  `Btrigger`. If not, derive them from your assessment or SR fit (e.g.,
-  MSY-based analysis).  
-- SR model choice: if `segreg` is unsuitable, try other SR models
-  supported in your workflow (e.g., Beverton–Holt) and adjust
-  `srmodels`.  
-- Reproducibility: keep `set.seed()` fixed while debugging; vary it when
-  exploring uncertainty.
+This compiles from source, which on Windows needs
+[Rtools](https://cran.r-project.org/bin/windows/Rtools/), and takes a
+while.
 
 # Operational guidance
 
-## First run a few iterations
+## Test first, then run in full
 
-`Fsquared` can take a long time to run, depending on the number of
-cores. While many iterations are ultimately required to derive stable
-performance metrics, we suggest to run the script with a small number of
-iters (e.g. 50) and a small search grid. If the grid’s length is set to
-be the number of cores all of them will run in parallel. Make sure the
-script is running and the results seem right; don’t worry too much if
-results are a bit off on this phase.
+Run with `Sys.setenv(FSQ_QUICK = "true")` first: 10 iterations, a
+6-value F grid and 30 projection years. Results will be rough; the aim
+is to see the whole workflow run and to read the checks. Then run with
+at least 500 iterations (1000 is better if memory allows) and a grid
+length that is a multiple of `cores`.
 
-Once simulations run without error, then increase your number of iters
-to a minimum of 250 (1000 is better, but be aware of the computing and
-memory capacity you have) and the length of the grid to 50, or whichever
-value comes closer to a multiple of the number of cores you are using
-for efficient parallelization.
+## Parallel computing
 
-## Consider turning off parallelization when running first few iters
-
-Parallelization is the process of distributing computing tasks across
-multiple processors (also called cores) on your PC. The number of cores
-over which iterations distributed is set up by default in the
-`model_fsquared.R` at 5, as such:
-
-``` r
-cores <- 5
-
-if(os.linux()) {
-  plan(multicore, workers=cores)
-} else {
-  plan(multisession, workers=cores)
-}
-```
-
-When first running simulations, you may also turn off parallelization
-(i.e. run sequentially) in order to make debugging potential errors
-easier. To turn off parallelization, use the following code (e.g. inside
-`config.R` or executing directly in your console if you are running code
-line by line):
+`model_fsquared.R` runs on `cores` workers (`multicore` on Linux,
+`multisession` elsewhere). To debug, run sequentially:
 
 ``` r
 plan(sequential)
 ```
 
-## How to specify `bias.correct` argument in `rlnormar1()` function
+Progress bars come from `progressr`; turn them off with
+`handlers(global = FALSE)`.
 
-This argument turns on and off the standard log-normal bias correction
-that subtracts $0.5\sigma^2$ from the log of a (normal) mean. You need
-to use `bias.correct=FALSE`, which is already the default, if your
-stock-recruitment parameters are estimated without the log-normal bias
-correction. **The stock-recruitment parameters output from
-`bootstrapSR()` are NOT estimated with the log-normal bias correction
-(so use `rlnormar1(bias.correct=FALSE)`).**
+## Unit tests
 
-Additionally, earlier versions of `FLCore` from which `rlnormar1()` is
-sourced had the default argument `bias.correct=TRUE`. Thus, you should
-always explicitly set the `bias.correct`. You can always check the
-default argument for `bias.correct` in your locally installed version of
-`FLCore` by typing `View(rlnormar1)` and seeing what is
-`bias.correct=...` in the function definition.
+``` sh
+Rscript tests/run_tests.R
+```
 
-Below are additional details for users of the `srrTMB()` function, which
-is internally called by `bootstrapSR()`. The function `srrTMB()` also
-has a `bias.correct` argument (with default `bias.correct=TRUE`), **but
-this is NOT the log-normal bias correction**. This argument turns on a
-bias correction that is 1) for a uniform logistic prior (on Blim/B0) and
-2) only applied when `model=segreg` and/or `model=segregDa`. So if you
-are working directly with `srrTMB()` and use `bias.correct=TRUE` (as
-well as `bias.correct=FALSE`), you still call
-`rlnormar1(bias.correct=FALSE)` if simulating new recruitment from the
-estimated parameters output by `srrTMB()` (e.g. `sigmaR` and `rho`).
+The tests check that the input checks catch broken inputs and that every
+FLR package used is pinned. They run in about a minute and need only
+`FLCore`, `FLSRTMB` and `testthat`.
 
-## Obtaining or calculating estimation error for shortcut assessment
+# Technical notes
 
-**- Describe how to extract SB error (CV, but also bias) from SAM**  
-**- Describe how to extract SB error (CV, but also bias) from SS3**  
-**- Describe how to extract errors in N-at-age (e.g. variance-covariance
-matrix)**
+## `bias.correct` in `rlnormar1()`
 
-## (Sensitivity) Testing multiple OMs
+This argument switches the log-normal bias correction (subtracting
+$0.5\sigma^2$ from the log mean) on or off. The SR parameters from
+`bootstrapSR()` are **not** estimated with that correction, so the
+template uses `rlnormar1(bias.correct = FALSE)`. Older `FLCore` versions
+defaulted to `TRUE`, so always set it explicitly.
 
-**- Should develop set of OMs, each of which has its own Fp05 and Fmsy
-computed**
+`srrTMB()`, called by `bootstrapSR()`, also has a `bias.correct`
+argument, but it is **not** the log-normal correction: it corrects for a
+uniform logistic prior on Blim/B0 and only applies to `segreg`.
+Whichever value you use there, keep `rlnormar1(bias.correct = FALSE)`.
+
+## Setting the shortcut assessment error (SUGGESTED - NOT STANDARD)
+
+`bcv_sa` should reflect the uncertainty of SSB in the last data year of
+your assessment:
+
+``` r
+# SAM: 95% CI of SSB -> SD of log(SSB)
+tab <- ssbtable(fit)
+bcv_sa <- (log(tab[nrow(tab), "High"]) - log(tab[nrow(tab), "Low"])) /
+  (2 * 1.96)
+
+# a4a: from simulations of the fit
+sims <- stk + simulate(fit, 500)
+bcv_sa <- c(sqrt(iterVars(log(ssb(sims)[, ac(dy)]))))
+```
+
+A consistent retrospective pattern (Mohn’s ρ) indicates bias that the
+shortcut does not represent; consider it in sensitivity runs. For the
+error on F, the ICES EqSim defaults are `fcv_sa = 0.212` and
+`fphi_sa = 0.423`.
+
+# Troubleshooting
+
+- **`data.R` stops with input check failures**: read the messages, or
+  `data/input_checks.csv`. Each names the slot or setting and what to
+  do.
+- **Packages missing or older than validated**: see
+  [Installation](#installation).
+- **P(SSB \< Blim) \> 0 with F = 0**: Blim is not consistent with the SR
+  model. Revisit Blim, `srmodels` or `sr_years`.
+- **Tuning does not reach 5%**: Fp05 may lie outside the tuning
+  interval, or `it` is too small. Increase `it`; check
+  `output/fgrid.csv`.
+- **Fmsy at the edge of the grid**: extend `fg_mp`.
+- **Different results on another computer**: compare
+  `data/software.csv`, or use `taf.boot(software = TRUE)`.
 
 # Asking for help
 
-**UPDATE**  
-To report bugs or make suggestions regarding this example, please use
-the **TODO**. If the problem is with code in any one particular package,
-please use the corresponding issue page for its repository at the [FLR
-github project](https://github.com/flr/).
+Report problems with this template at
+<https://github.com/ices-tools-dev/Fsquared_taf_template/issues>, and
+problems in a particular FLR package on its repository under
+<https://github.com/flr/>.
 
-**LICENCE** This document is licensed under a Creative Commons
-Attribution-ShareAlike 4.0 International Public License
+**License**: code under the EUPL 1.2. This document is licensed under a
+Creative Commons Attribution-ShareAlike 4.0 International Public
+License.
