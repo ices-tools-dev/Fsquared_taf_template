@@ -34,7 +34,7 @@ iy <- dims(run)$maxyear
 
 # Data lag: years between the last year of data used by the assessment and
 # the year the assessment is done (1: assessment in y uses data up to y-1)
-dl <- 2
+dl <- 1
 
 # Management lag: years between the assessment and the year the advice
 # applies to (1: advice given in y is for y+1)
