@@ -158,13 +158,29 @@ tune0 <- tunebisect(om, control=arule, args=mseargs,
   tune=list(target=round(mean(fmsy(rps)), 3) * c(0.50, 1.50)),
   statistic=icestats["PBlim"], prob=0.05, tol=0.005, years=pys)
 
+# tunebisect() only warns and returns the two end runs (an FLmses) if the
+# 5% risk is not reached within the range: stop here with a clear message
+check_tuning <- function(x, range, what) {
+  if (is(x, "FLmses"))
+    stop(what, " lies outside the tuning range (", paste(round(range, 3),
+      collapse = " - "), "). Widen the range in model_fsquared.R.",
+      call. = FALSE)
+  invisible(x)
+}
+check_tuning(tune0, round(mean(fmsy(rps)), 3) * c(0.50, 1.50),
+  "F with 5% risk without Btrigger")
+
 # SET Btrigger
 args(arule$hcr)$trigger <- refpts(om)$Btrigger
 
-# FIND Fp05: Ftarget that gives mean P(B < Blim) = 5% WITH Btrigger
+# FIND Fp05: Ftarget that gives mean P(B < Blim) = 5% WITH Btrigger.
+# Btrigger can only lower F, so Fp05 is at least the F found above: search
+# from there to twice that value
+tune_range <- args(control(tune0)$hcr)$target * c(1, 2)
 tune <- tunebisect(om, control=arule, args=mseargs,
-  tune=list(target=args(control(tune0)$hcr)$target * c(0.90, 1.10)),
+  tune=list(target=tune_range),
   statistic=icestats["PBlim"], prob=0.05, tol=0.005, years=pys)
+check_tuning(tune, tune_range, "Fp05")
 
 # COMPUTE performance
 performance(tune) <- performance(tune, statistics=icestats, years=pys,
