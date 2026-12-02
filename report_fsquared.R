@@ -42,18 +42,24 @@ save_plot <- function(p, name, width = 8, height = 6) {
 
 # -- OM DIAGNOSTICS
 
-save_plot(ggplot(om_checks$f0, aes(year, PBlim)) + geom_line() +
-  geom_hline(yintercept = 0.05, linetype = 2) +
-  labs(x = "", y = "P(SB < Blim)", title = "Projection with F = 0",
-    subtitle = "Should stay at ~0: otherwise Blim and the SR model disagree"),
-  "om_f0_pblim")
-
-save_plot(ggplot(om_checks$iacb, aes(year, IACB)) + geom_line() +
+save_plot(ggplot(om_checks$f0[year >= iy], aes(year, PBlim)) + geom_line() +
   annotate("rect", xmin = min(pys), xmax = max(pys), ymin = -Inf,
     ymax = Inf, alpha = 0.15) +
-  labs(x = "", y = "IAC(B) (%)", title = "Inter-annual change in SSB at F = 0",
-    subtitle = "Shaded: performance years; SSB should be stable there"),
-  "om_iacb")
+  geom_hline(yintercept = 0.05, linetype = 2) +
+  labs(x = "", y = "P(SB < Blim)", title = "Projection with F = 0",
+    subtitle = paste("Risk without fishing; dashed: 5%, shaded: performance",
+      "years. Any risk here lowers Fp05")),
+  "om_f0_pblim")
+
+save_plot(ggplot(ssb_fp05, aes(year, data)) + geom_line() +
+  annotate("rect", xmin = min(pys), xmax = max(pys), ymin = -Inf,
+    ymax = Inf, alpha = 0.15) +
+  geom_hline(yintercept = Blim, linetype = 2) +
+  expand_limits(y = 0) +
+  labs(x = "", y = "Median SSB", title = "Median SSB at Fp05",
+    subtitle = paste("Shaded: performance years, SSB should be stable there;",
+      "dashed: Blim")),
+  "ssb_fp05")
 
 save_plot(ggplot(data.frame(rec = om_checks$rec$projected), aes(log(rec))) +
   geom_density() +

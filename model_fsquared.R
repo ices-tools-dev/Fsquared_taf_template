@@ -22,7 +22,9 @@
 #   - fgrid:   constant-F runs over fg_mp, FLmses (for Fmsy)
 #   - tune0:   F giving P(SB<Blim) = 5% without Btrigger, FLmse
 #   - tune:    F giving P(SB<Blim) = 5% with Btrigger (Fp05), FLmse
-#   - om_checks: OM diagnostics (F=0 risk, recruitment, biomass stability)
+#   - om_checks: OM diagnostics (F=0 risk by year, recruitment)
+#   - PBlim_F0:  P(SB<Blim) at F=0, mean over pys
+#   - tune_tol:  tolerance of the Fp05 search
 
 library(TAF)
 mkdir("model")
@@ -85,11 +87,24 @@ om <- fwdWindow(om, end=fy, nsq=conditioning_ny, fun=conditioning_fun)
 # TEST Blim with F=0 projection
 f0 <- fwd(om, control=fwdControl(quant='fbar', value=0, year=seq(iy + 1, fy)))
 
-# COMPUTE P(SB<Blim) in time
-# when F=0 this probability should be 0, otherwise is a sign BLim is not
-# coherent with the stock-recruitment model and parameters
+# COMPUTE P(SB<Blim) in time with no fishing
+# Risk at F=0 is the part of the 5% reached without any fishing. It is often
+# ~0, but can be a real property of the OM (e.g. a low-productivity regime,
+# variable or autocorrelated recruitment), not necessarily an error in Blim
 om_f0 <- performance(f0, statistics=icestats["PBlim"])[,
   .(PBlim=mean(data)), by=year]
+
+# STOP if no F can give 5% risk: P(SB<Blim) at F=0, averaged over pys as in
+# the Fp05 criterion, already reaches 5%
+PBlim_F0 <- om_f0[year %in% pys, mean(PBlim)]
+if (PBlim_F0 >= 0.05) {
+  save(om_f0, file="model/om_f0.rda")
+  stop("With F = 0, P(SB<Blim) over pys is already ", round(PBlim_F0, 3),
+    ", so no F gives 5% risk and Fp05 is not defined for this OM. This can ",
+    "be a real property of the OM (e.g. a low-productivity regime); if it ",
+    "is not intended, check Blim, srmodels and sr_years. P(SB<Blim) by year ",
+    "is in model/om_f0.rda.", call. = FALSE)
+}
 
 # TEST Recruitment predictions
 # If SSB is projected to the level of the historical period used to estimate
@@ -102,13 +117,9 @@ om_rec <- list(
   projected = c(rec(ssbhistorical)[, ac(fy-1)]),
   historical = c(iterMedians(rec(ssbhistorical)[, ac(sr_years)])))
 
-# COMPUTE Inter-annual variability of biomass
-# to check when biomass stabilizes and set number of years for projections
-# leave about 10 years of stable biomass to compute metrics
-om_iacb <- performance(f0, statistics=icestats["IACB"])[year %in% iy:fy,
-  .(IACB=mean(data)), by=year]
+# Biomass stability in pys is checked in output.R on the Fp05 run
 
-om_checks <- list(f0=om_f0, rec=om_rec, iacb=om_iacb)
+om_checks <- list(f0=om_f0, rec=om_rec)
 
 #===============================================================================
 # MP
@@ -149,6 +160,12 @@ fgrid <- mps(om, ctrl=arule, args=mseargs, hcr=list(target=fg_mp),
 performance(fgrid) <- performance(fgrid,
   statistics=icestats[c("C", "SB", "F", "PBlim")], years=pys, type="arule")
 
+# TOLERANCE of the Fp05 search: tuning stops when P(SB<Blim) over pys is
+# within 0.05 +- tune_tol in these iterations (numerical error). output.R
+# also asks the Monte Carlo error to be <= 2 * tune_tol (2 * SE), so that the
+# numerical error stays smaller than the sampling error. Provisional values
+tune_tol <- 0.005
+
 # GET Ftarget search start from FMSY(run, segreg)
 rps <- brp(FLBRP(run, sr=fmle(as.FLSR(run, model="segreg"),
   control=list(trace=0))))
@@ -156,7 +173,7 @@ rps <- brp(FLBRP(run, sr=fmle(as.FLSR(run, model="segreg"),
 # FIND F giving P(B < Blim) = 5% WITHOUT Btrigger; starting point for Fp05
 tune0 <- tunebisect(om, control=arule, args=mseargs,
   tune=list(target=round(mean(fmsy(rps)), 3) * c(0.50, 1.50)),
-  statistic=icestats["PBlim"], prob=0.05, tol=0.005, years=pys)
+  statistic=icestats["PBlim"], prob=0.05, tol=tune_tol, years=pys)
 
 # tunebisect() only warns and returns the two end runs (an FLmses) if the
 # 5% risk is not reached within the range: stop here with a clear message
@@ -179,7 +196,7 @@ args(arule$hcr)$trigger <- refpts(om)$Btrigger
 tune_range <- args(control(tune0)$hcr)$target * c(1, 2)
 tune <- tunebisect(om, control=arule, args=mseargs,
   tune=list(target=tune_range),
-  statistic=icestats["PBlim"], prob=0.05, tol=0.005, years=pys)
+  statistic=icestats["PBlim"], prob=0.05, tol=tune_tol, years=pys)
 check_tuning(tune, tune_range, "Fp05")
 
 # COMPUTE performance
@@ -190,5 +207,5 @@ performance(tune) <- performance(tune, statistics=icestats, years=pys,
 args(control(tune, "hcr"))$target
 
 # SAVE
-save(fgrid, om, srpars, tune, tune0, om_checks, mseargs,
+save(fgrid, om, srpars, tune, tune0, om_checks, PBlim_F0, tune_tol, mseargs,
   file="model/fsquared.rda")

@@ -61,11 +61,37 @@ Fmsy <- min(Fmsy_uncapped, Fp05)
 # F giving P(SB<Blim) = 5% at constant F, without Btrigger
 F05_noAR <- args(control(tune0, "hcr"))$target
 
+# -- PROPOSED PROJECTION CHECKS (beta)
+# Not (yet) established as standard diagnostics, thresholds are provisional
+# and they only warn. See README, 'Projection checks (proposed, beta)'
+
+# Monte Carlo error of P(SB<Blim) at Fp05: the per-iteration proportion of
+# pys years below Blim has mean PBlim_Fp05; its SE across iterations accounts
+# for the correlation between years within an iteration. 2 * SE is about the
+# half-width of a 95% interval. Target: 2 * SE <= 2 * tune_tol (see model.R)
+piter <- c(yearMeans(ssb(tune)[, ac(pys)] < Blim))
+mcse <- sd(piter) / sqrt(length(piter))
+mc_target <- 2 * tune_tol
+it_needed <- ceiling(it * (2 * mcse / mc_target)^2 / 10) * 10
+
+# Biomass stability at Fp05: trend in median SSB over pys, % per year, from a
+# log-linear fit. Medians across iterations, so recruitment variability does
+# not bias it as a mean of yearly % changes would
+ssb_fp05 <- as.data.frame(iterMedians(ssb(tune)[, ac(seq(iy, fy))]))[,
+  c("year", "data")]
+ssb_pys <- ssb_fp05[ssb_fp05$year %in% pys, ]
+ssb_trend <- 100 * (exp(coef(lm(log(data) ~ year, data=ssb_pys))[["year"]]) - 1)
+
+# Recruitment at historical SSB vs historical recruitment
+rrat <- median(om_checks$rec$projected) / median(om_checks$rec$historical)
+
 refpts_table <- data.frame(
   stock = stkname,
   Blim = Blim, Btrigger = Btrigger,
   Fp05 = round(Fp05, 3),
   PBlim_at_Fp05 = round(PBlim_Fp05, 4),
+  PBlim_at_Fp05_mc95 = round(2 * mcse, 4),
+  PBlim_at_F0 = round(PBlim_F0, 4),
   Fmsy = round(Fmsy, 3),
   Fmsy_uncapped = round(Fmsy_uncapped, 3),
   Fmsy_capped_by_Fp05 = Fmsy_uncapped > Fp05,
@@ -73,47 +99,42 @@ refpts_table <- data.frame(
   iterations = it,
   performance_years = paste(range(pys), collapse = "-"))
 
-# -- SUGGESTED PROJECTION CHECKS
-# These are not (yet) established as standard diagnostics
-# Included primarily as example checks
-
-# Monte Carlo error of P(SB<Blim) at Fp05: per-iteration proportion of
-# years below Blim, its standard error across iterations
-sbt <- ssb(tune)[, ac(pys)]
-piter <- c(yearMeans(sbt < Blim))
-mcse <- sd(piter) / sqrt(length(piter))
-
-# Biomass stability: mean |IAC(B)| at F=0 in the performance years
-iacb <- om_checks$iacb[year %in% pys, mean(abs(IACB), na.rm=TRUE)]
-
-# F=0 risk
-pf0 <- om_checks$f0[year %in% pys, max(PBlim)]
-
-# Recruitment at historical SSB vs historical recruitment
-rrat <- median(om_checks$rec$projected) / median(om_checks$rec$historical)
-
 projection_checks <- rbind(
-  .chk("proj.F0.PBlim", pf0 <= 0.01, fail = "WARN",
-    msg_ok = paste0("P(SB<Blim) at F=0 is ", round(pf0, 3)),
-    msg_bad = paste0("P(SB<Blim) reaches ", round(pf0, 3), " with F=0: Blim ",
-      "is not consistent with the SR model. Revisit Blim or srmodels/sr_years.")),
+  # Part of the 5% reached with no fishing. Can be a real property of the OM
+  # (e.g. a low-productivity regime), not necessarily an error. model.R stops
+  # if it is >= 0.05, as Fp05 is then not defined
+  .chk("proj.F0.PBlim", PBlim_F0 <= 0.01, fail = "WARN",
+    msg_ok = paste0("P(SB<Blim) at F=0 (mean over pys) = ", round(PBlim_F0, 3)),
+    msg_bad = paste0("P(SB<Blim) at F=0 (mean over pys) is ",
+      round(PBlim_F0, 3), ": ", round(100 * PBlim_F0 / 0.05), "% of the 5% ",
+      "risk is reached without fishing, which lowers Fp05. This can be a real ",
+      "property of the OM (e.g. a low-productivity regime, variable or ",
+      "autocorrelated recruitment); if not intended, check Blim, srmodels ",
+      "and sr_years. Report it with Fp05.")),
   .chk("proj.recruitment", abs(rrat - 1) < 0.2, fail = "WARN",
     msg_ok = paste0("median projected/historical recruitment = ",
       round(rrat, 2)),
     msg_bad = paste0("At historical SSB, projected recruitment is ",
       round(rrat, 2), " x historical: check the SR fit and sr_years.")),
-  .chk("proj.iacb", iacb < 5, fail = "WARN",
-    msg_ok = paste0("mean |IAC(B)| at F=0 in pys = ", round(iacb, 1), "%"),
-    msg_bad = paste0("Biomass still changing (", round(iacb, 1), "% per ",
-      "year) in pys: increase fy.")),
-  .chk("proj.tune.Fp05", abs(PBlim_Fp05 - 0.05) <= 0.005, fail = "WARN",
+  # Results averaged over pys are taken as long-term values
+  .chk("proj.ssb.trend", abs(ssb_trend) < 2, fail = "WARN",
+    msg_ok = paste0("median SSB at Fp05 changes by ", round(ssb_trend, 1),
+      "% per year in pys"),
+    msg_bad = paste0("median SSB at Fp05 changes by ", round(ssb_trend, 1),
+      "% per year in pys, so the results may depend on the starting stock: ",
+      "increase fy. With few iterations this can also be noise.")),
+  # Numerical convergence of the bisection, in these iterations
+  .chk("proj.tune.Fp05", abs(PBlim_Fp05 - 0.05) <= tune_tol, fail = "WARN",
     msg_ok = paste0("P(SB<Blim) at Fp05 = ", round(PBlim_Fp05, 4)),
-    msg_bad = paste0("tuning did not reach 5% (", round(PBlim_Fp05, 4),
-      "): widen the tune range or add iterations.")),
-  .chk("proj.mcse", 2 * mcse <= 0.01, fail = "WARN",
-    msg_ok = paste0("Monte Carlo SE of P(SB<Blim) = ", round(mcse, 4)),
-    msg_bad = paste0("Monte Carlo SE of P(SB<Blim) is ", round(mcse, 4),
-      " with ", it, " iterations: increase 'it' so 2*SE <= 0.01.")),
+    msg_bad = paste0("tuning did not reach 0.05 +- ", tune_tol, " (",
+      round(PBlim_Fp05, 4), "): widen the tune range or add iterations.")),
+  # Sampling error: how well the iterations represent the OM
+  .chk("proj.mcse", 2 * mcse <= mc_target, fail = "WARN",
+    msg_ok = paste0("P(SB<Blim) at Fp05 = ", round(PBlim_Fp05, 3), " +- ",
+      round(2 * mcse, 3), " (2 x Monte Carlo SE)"),
+    msg_bad = paste0("P(SB<Blim) at Fp05 = ", round(PBlim_Fp05, 3), " +- ",
+      round(2 * mcse, 3), " (2 x Monte Carlo SE) with ", it, " iterations; ",
+      "about ", it_needed, " iterations would give +- ", mc_target, ".")),
   .chk("proj.Fmsy.edge", !(Fmsy_uncapped %in% range(fg_mp)), fail = "WARN",
     msg_ok = paste0("Fmsy (", Fmsy_uncapped, ") inside the F grid"),
     msg_bad = paste0("Fmsy is at the edge of the grid (", Fmsy_uncapped,
@@ -138,6 +159,6 @@ write.taf(as.data.frame(fgrid_table), file = "fgrid.csv", dir = "output")
 write.taf(performance_tune, dir = "output", quote = TRUE)
 
 save(refpts_table, projection_checks, fgrid_table, performance_tune, Fp05,
-  Fmsy, file = "output/fsquared_output.rda")
+  Fmsy, ssb_fp05, file = "output/fsquared_output.rda")
 
 print(refpts_table)
