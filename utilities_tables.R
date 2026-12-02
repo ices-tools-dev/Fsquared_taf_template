@@ -31,7 +31,8 @@ fsq_settings_desc <- c(
   cores = "Cores used",
   fg_mp = "F grid for constant-F runs (Fmsy)",
   it = "Iterations",
-  seed = "Random seed")
+  seed = "Random seed",
+  mc_halfwidth = "Half-width wanted for the 95% interval of P(SB<Blim) at Fp05")
 
 # format_setting {{{
 

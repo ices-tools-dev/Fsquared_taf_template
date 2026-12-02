@@ -77,12 +77,20 @@ F05_noAR <- args(control(tune0, "hcr"))$target
 
 # Monte Carlo error of P(SB<Blim) at Fp05: the per-iteration proportion of
 # pys years below Blim has mean PBlim_Fp05; its SE across iterations accounts
-# for the correlation between years within an iteration. 2 * SE is about the
-# half-width of a 95% interval. Target: 2 * SE <= 2 * tune_tol (see model.R)
+# for the correlation between years within an iteration. The true risk at
+# Fp05 lies within PBlim_Fp05 +- 1.96 SE with about 95% probability; the check
+# warns if that half-width is above mc_halfwidth (config.R)
 piter <- c(yearMeans(ssb(tune)[, ac(pys)] %/% refpts(om)$Blim < 1))
 mcse <- sd(piter) / sqrt(length(piter))
-mc_target <- 2 * tune_tol
-it_needed <- ceiling(it * (2 * mcse / mc_target)^2 / 10) * 10
+mc95 <- PBlim_Fp05 + c(-1, 1) * qnorm(0.975) * mcse
+mc_msg <- sprintf(paste0("With %d iterations, the true P(SB<Blim) at Fp05 ",
+  "(%.1f%%) is likely within %.1f%%-%.1f%% (95%% interval)"), it,
+  100 * PBlim_Fp05, 100 * max(mc95[1], 0), 100 * mc95[2])
+
+# Risk at F = 0: risk 1 is the mean annual P(SB<Blim) over pys (PBlim_F0,
+# model.R), the definition used to tune Fp05 and in EqSim; risk 3 is the
+# largest annual P(SB<Blim) over pys
+risk3_F0 <- om_checks$f0[year %in% pys, max(PBlim)]
 
 # Biomass stability at Fp05: trend in median SSB over pys, % per year, from a
 # log-linear fit. Medians across iterations, so recruitment variability does
@@ -114,8 +122,10 @@ refpts_table <- data.frame(
   Btrigger = Btrigger,
   Fp05 = round(Fp05, 3),
   PBlim_at_Fp05 = round(PBlim_Fp05, 4),
-  PBlim_at_Fp05_mc95 = round(2 * mcse, 4),
-  PBlim_at_F0 = round(PBlim_F0, 4),
+  PBlim_at_Fp05_lower95 = round(max(mc95[1], 0), 4),
+  PBlim_at_Fp05_upper95 = round(mc95[2], 4),
+  Risk1_at_F0 = round(PBlim_F0, 4),
+  Risk3_at_F0 = round(risk3_F0, 4),
   Fmsy = round(Fmsy, 3),
   Fmsy_uncapped = round(Fmsy_uncapped, 3),
   Fmsy_capped_by_Fp05 = Fmsy_uncapped > Fp05,
@@ -129,24 +139,19 @@ refpts_table <- data.frame(
   performance_years = paste(range(pys), collapse = "-"))
 
 projection_checks <- rbind(
-  # Part of the 5% reached with no fishing. Can be a real property of the OM
-  # (e.g. a low-productivity regime), not necessarily an error. model.R stops
-  # if it is >= 0.05, as Fp05 is then not defined
-  .chk("proj.F0.PBlim", PBlim_F0 <= 0.01, fail = "WARN",
-    msg_ok = paste0("P(SB<Blim) at F=0 (mean over pys) = ", round(PBlim_F0, 3)),
-    msg_bad = paste0("P(SB<Blim) at F=0 (mean over pys) is ",
-      round(PBlim_F0, 3), ": ", round(100 * PBlim_F0 / 0.05), "% of the 5% ",
-      "risk is reached without fishing, which lowers Fp05. This can be a real ",
-      "property of the OM (e.g. a low-productivity regime, variable or ",
-      "autocorrelated recruitment); if not intended, check Blim, srmodels ",
-      "and sr_years. Report it with Fp05.")),
+  # Risk with no fishing, reported (INFO), not judged. model.R stops if the
+  # mean over pys is >= 0.05, as Fp05 is then not defined
+  data.frame(check = "proj.F0.risk", status = "INFO",
+    message = sprintf(paste0("At F = 0, risk 1 (mean annual P(SB<Blim) in ",
+      "pys) = %.1f%%, risk 3 (largest annual P(SB<Blim) in pys) = %.1f%%"),
+      100 * PBlim_F0, 100 * risk3_F0)),
   .chk("proj.recruitment", abs(rrat - 1) < 0.2, fail = "WARN",
     msg_ok = paste0("median projected/historical recruitment = ",
       round(rrat, 2)),
     msg_bad = paste0("At historical SSB, projected recruitment is ",
       round(rrat, 2), " x historical: check the SR fit and sr_years.")),
   # Results averaged over pys are taken as long-term values
-  .chk("proj.ssb.trend", abs(ssb_trend) < 2, fail = "WARN",
+  .chk("proj.ssb.trend", abs(ssb_trend) < 1, fail = "WARN",
     msg_ok = paste0("median SSB at Fp05 changes by ", round(ssb_trend, 1),
       "% per year in pys"),
     msg_bad = paste0("median SSB at Fp05 changes by ", round(ssb_trend, 1),
@@ -158,12 +163,10 @@ projection_checks <- rbind(
     msg_bad = paste0("tuning did not reach 0.05 +- ", tune_tol, " (",
       round(PBlim_Fp05, 4), "): widen the tune range or add iterations.")),
   # Sampling error: how well the iterations represent the OM
-  .chk("proj.mcse", 2 * mcse <= mc_target, fail = "WARN",
-    msg_ok = paste0("P(SB<Blim) at Fp05 = ", round(PBlim_Fp05, 3), " +- ",
-      round(2 * mcse, 3), " (2 x Monte Carlo SE)"),
-    msg_bad = paste0("P(SB<Blim) at Fp05 = ", round(PBlim_Fp05, 3), " +- ",
-      round(2 * mcse, 3), " (2 x Monte Carlo SE) with ", it, " iterations; ",
-      "about ", it_needed, " iterations would give +- ", mc_target, ".")),
+  .chk("proj.mcse", diff(mc95) / 2 <= mc_halfwidth, fail = "WARN",
+    msg_ok = mc_msg,
+    msg_bad = sprintf("%s, wider than +-%.1f%% (mc_halfwidth): add iterations.",
+      mc_msg, 100 * mc_halfwidth)),
   .chk("proj.Fmsy.edge", !(Fmsy_uncapped %in% range(fg_mp)), fail = "WARN",
     msg_ok = paste0("Fmsy (", Fmsy_uncapped, ") inside the F grid"),
     msg_bad = paste0("Fmsy is at the edge of the grid (", Fmsy_uncapped,

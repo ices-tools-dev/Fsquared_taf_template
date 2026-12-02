@@ -272,9 +272,10 @@ by `check_settings()` and `check_refpts()`.
 | `fcv_sa`, `fphi_sa` | 0.212, 0.423 | CV and autocorrelation of the error on F (EqSim defaults, WKMSYREF4) |
 | `recyrs_mp` | -2 | Years of recruitment for the forecast geometric mean |
 | `cores` | 60% of cores | Parallel workers |
-| `fg_mp` | 0–1.5 | F grid for Fmsy |
+| `fg_mp` | 0 to max historical Fbar | F grid for Fmsy; `data.R` warns if it ends below 2 × Fmax per recruit (stock possibly lightly fished) |
 | `it` | `max(25, 50 * cores)` | Iterations; **>= 500 for advice** |
 | `seed` | 987 | Random seed |
+| `mc_halfwidth` | 0.01 | Half-width wanted for the 95% interval of P(SSB < Blim) at Fp05 |
 
 > ⚠️ **Not yet tested:** only the defaults above have been run, plus quick
 > runs (10 iterations) of the example stock with `srmodels = "segreg_blim"`,
@@ -396,7 +397,7 @@ Each check in `utilities_checks.R` is marked `[A]` (precondition) or `[B]`
 
 | File | Contents |
 |---|---|
-| `output/refpts.csv` | Blim, Btrigger, Fp05, P(SSB < Blim) at Fp05 with 2 × its Monte Carlo SE (`PBlim_at_Fp05_mc95`), P(SSB < Blim) at F = 0 (`PBlim_at_F0`), Fmsy (capped and uncapped), **Fmsy range** (`Fmsy_lower`, `Fmsy_upper`: F giving >= 95% of the maximum median catch, capped at Fp05), F05 without AR, B0 and Blim/B0 (medians over iterations), number of input iterations, whether Blim varies by iteration (`Blim` is then the median) |
+| `output/refpts.csv` | Blim, Btrigger, Fp05, P(SSB < Blim) at Fp05 with its 95% Monte Carlo interval (`PBlim_at_Fp05_lower95`, `PBlim_at_Fp05_upper95`), risk 1 and risk 3 at F = 0 (`Risk1_at_F0`, `Risk3_at_F0`), Fmsy (capped and uncapped), **Fmsy range** (`Fmsy_lower`, `Fmsy_upper`: F giving >= 95% of the maximum median catch, capped at Fp05), F05 without AR, B0 and Blim/B0 (medians over iterations), number of input iterations, whether Blim varies by iteration (`Blim` is then the median) |
 | `output/refpts_ices.csv` | Blim, Btrigger, Fp05, Fmsy, Fmsy range and B0, unrounded and with ICES rounding (`icesAdvice::icesRound()`) |
 | `output/backcast.csv` | Backcast of the input `FLStock` over its last 20 years, with its own recruitment and either its catch or its Fbar: SSB and Fbar as ratios to the assessment (1 = identical) |
 | `output/settings.csv` | Every setting in `config.R` used in the run; long vectors as `min-max (n=..)` |
@@ -430,38 +431,40 @@ rest on two assumptions: the operating model is plausible for the stock, and
 the risk and catch averaged over `pys` are long-term values estimated
 precisely enough. Each check targets one of them:
 
-| Check | Why it matters | Current rule (else `WARN`) |
+| Check | Why it matters | Current rule (else `WARN`; `INFO`: value reported only) |
 |---|---|---|
-| **Risk without fishing**: P(SSB < Blim) at F = 0, mean over `pys` | The part of the 5% reached with no fishing at all; the larger it is, the lower Fp05. Not necessarily an error (see below). At 5% or more no F meets the criterion, and `model.R` stops. | <= 0.01 |
+| **Risk without fishing**: at F = 0, risk 1 (mean annual P(SSB < Blim) over `pys`, the definition used to tune Fp05, as in EqSim) and risk 3 (largest annual P(SSB < Blim) in `pys`) | Risk reached with no fishing at all; the larger it is, the lower Fp05. Not necessarily an error (see below). If risk 1 at F = 0 is 5% or more, no F meets the precautionary criterion and `model.R` stops. | `INFO`: reported in % |
 | **Recruitment at historical SSB** | Projected at the historical mean SSB, the SR model should give recruitment like that observed. | projected / historical median within ±20% |
-| **SSB stable in `pys`**, at Fp05 | Results averaged over `pys` are meant to be long-term. If SSB is still trending, they depend on the starting stock and on `fy`. | trend in median SSB (log-linear fit) < 2% per year |
+| **SSB stable in `pys`**, at Fp05 | Results averaged over `pys` are meant to be long-term. If SSB is still trending, they depend on the starting stock and on `fy`. | trend in median SSB (log-linear fit) < 1% per year |
 | **Tuning converged** | Numerical: the bisection found an F whose P(SSB < Blim) is 5% *in these iterations*. | \|P − 0.05\| <= `tune_tol` (0.005) |
-| **Monte Carlo error** of P(SSB < Blim) at Fp05 | Sampling: the iterations are a sample of the OM, and P has an error that tuning cannot remove. The message gives the iterations needed. | 2 × SE <= 2 × `tune_tol` (0.01) |
+| **Monte Carlo error** of P(SSB < Blim) at Fp05 | Sampling: the iterations are a sample of the OM, and P has an error that tuning cannot remove. The message gives the range in which the true risk likely lies (95% interval) for the iterations run. | half-width of the interval <= `mc_halfwidth` (0.01) |
 | **Grid edges** | Fmsy at either end of `fg_mp` may be an artefact of the grid. | Fmsy not at an end of `fg_mp`; Fp05 <= max(`fg_mp`) |
 | **Blim / B0** | **ICES guidance** (WKNEWREF 2024, revised guidelines): if Blim is below 15% of B0, the derivation of Blim should be critically reviewed. B0 is the mean SSB over `pys` at F = 0. | median Blim/B0 >= 0.15 |
 
-`output/refpts.csv` reports the risk at F = 0 (`PBlim_at_F0`) and 2 × SE
-(`PBlim_at_Fp05_mc95`) with the reference points.
+`output/refpts.csv` reports risk 1 and risk 3 at F = 0 (`Risk1_at_F0`,
+`Risk3_at_F0`) and the 95%
+interval of P(SSB < Blim) at Fp05 (`PBlim_at_Fp05_lower95`,
+`PBlim_at_Fp05_upper95`) with the reference points.
 
 **How to read them:**
 
 * **Risk at F = 0 is not necessarily an error.** An OM conditioned on a
   low-productivity regime (e.g. a low recruitment plateau above the
   breakpoint), or with high or strongly autocorrelated recruitment
-  variability, can legitimately give risk > 0 without fishing. The warning
-  then says how much of the 5% is used before any fishing; report it with
-  Fp05. Check Blim, `srmodels` and `sr_years` only if this is not intended.
+  variability, can legitimately give risk > 0 without fishing. Report it
+  with Fp05. Check Blim, `srmodels` and `sr_years` only if this is not intended.
 * **Tuning and Monte Carlo error answer different questions.** With a fixed
   seed, P(SSB < Blim) is a deterministic function of F over the same
   iterations, so tuning can reach 5% ± `tune_tol` with any number of
   iterations. The SE, from the per-iteration proportion of `pys` years below
-  Blim, measures how well those iterations represent the OM. 2 × SE is
-  roughly the half-width of a 95% interval: the rule asks that the true risk
-  at Fp05 lies within about 4–6%. The tuning tolerance is set to half of
-  that, so that numerical error stays below sampling error. Depending on how
-  correlated the `pys` years are, this needs roughly 300 to 1900 iterations,
-  possibly more than the 500 recommended.
-* **All thresholds are provisional** (0.01, ±20%, 2% per year, 0.01), except
+  Blim, measures how well those iterations represent the OM: the true risk
+  at Fp05 lies within P ± 1.96 SE with about 95% probability. With the
+  default `mc_halfwidth` (0.01) that is about 4–6%. The interval narrows
+  only with the square root of the iterations: in a 100-iteration run of
+  the example stock it was ± 2.4%, so ± 1% needs about 580 iterations,
+  ± 0.5% about 2,300, and ± 0.1% about 58,000. The tuning tolerance
+  (0.005) is kept below the sampling error.
+* **All thresholds are provisional** (±20%, 1% per year, `mc_halfwidth`), except
   Blim/B0 >= 0.15, which is ICES guidance. The checks give no measure of the uncertainty of
   Fp05 itself, only of P(SSB < Blim) at Fp05.
 
@@ -629,7 +632,8 @@ can be used as a sensitivity run by overwriting the future years of
   fix.
 * **Tuning reached 5% only roughly**: with few iterations P(SSB < Blim)
   changes in steps too coarse to land within the tolerance; increase `it`.
-* **Fmsy at the edge of the grid**: extend `fg_mp`.
+* **Fmsy at the edge of the grid**, or `settings.grid.max` warns: raise
+  `fg_max` (or set `fg_mp`) in `config.R`.
 * **Different results on another computer**: compare
   `data/software.csv`, or use `taf.boot(software = TRUE)` (⚠️ not yet
   tested).

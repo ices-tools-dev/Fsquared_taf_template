@@ -5,7 +5,7 @@
 
 # Every check returns rows of a data.frame with columns
 #   check   short identifier
-#   status  "PASS", "WARN" or "FAIL"
+#   status  "PASS", "WARN", "FAIL", or "INFO" (a value reported, not judged)
 #   message what was found and, if not PASS, what to do about it
 # report_checks() prints them and stops if any check FAILs.
 #
@@ -20,7 +20,7 @@
 fsq_settings <- c("stkname", "Blim", "Btrigger", "iy", "dl", "ml", "af", "dy",
   "fy", "pys", "srmodels", "sr_years", "spryrs", "sr_rho", "conditioning_ny",
   "conditioning_fun", "bcv_sa", "fcv_sa", "fphi_sa", "recyrs_mp", "cores",
-  "fg_mp", "it", "seed")
+  "fg_mp", "it", "seed", "mc_halfwidth")
 
 # SR models supported: FLSRTMB::bootstrapSR() or fmle() models, and
 # segmented regression with the breakpoint fixed at Blim (fit_sr_blim())
@@ -214,6 +214,26 @@ check_settings <- function(s, run) {
     length(s$fg_mp) >= 2 && all(s$fg_mp >= 0),
     msg_ok = paste0(length(s$fg_mp), " F values, ", min(s$fg_mp), "-",
       max(s$fg_mp)), msg_bad = "fg_mp must be >= 2 non-negative F values")
+  # [A] the grid must reach Fmsy and Fp05. Fmax from yield per recruit (no SR
+  # needed) is a rough upper guide to Fmsy; a grid ending below 2 x Fmax, e.g.
+  # for a stock that has only been lightly fished, may miss them
+  fmax_ypr <- tryCatch(median(c(FLBRP::refpts(FLBRP::brp(
+    FLBRP::FLBRP(run)))["fmax", "harvest"]), na.rm = TRUE),
+    error = function(e) NA)
+  out$gridmax <- if (is.finite(fmax_ypr)) .chk("settings.grid.max",
+    max(s$fg_mp) >= 2 * fmax_ypr, fail = "WARN",
+    msg_ok = paste0("F grid ends at ", max(s$fg_mp), ", Fmax per recruit = ",
+      round(fmax_ypr, 3)),
+    msg_bad = paste0("F grid ends at ", max(s$fg_mp), ", below 2 x Fmax per ",
+      "recruit (", round(2 * fmax_ypr, 3), "). The stock may have been lightly ",
+      "fished, and Fmsy or Fp05 may lie above the grid: raise fg_max in ",
+      "config.R")) else .chk("settings.grid.max", FALSE, fail = "WARN",
+    msg_bad = paste0("Fmax per recruit not defined (flat yield per recruit): ",
+      "check that fg_mp reaches beyond Fmsy and Fp05"))
+  out$mch <- .chk("settings.mc_halfwidth", is.numeric(s$mc_halfwidth) &&
+    length(s$mc_halfwidth) == 1 && s$mc_halfwidth > 0 &&
+    s$mc_halfwidth < 0.05, msg_ok = "",
+    msg_bad = "mc_halfwidth must be a single value in (0, 0.05)")
   out$it <- .chk("settings.it", isint(s$it, 2), msg_ok = paste0(s$it,
     " iterations"), msg_bad = "it must be an integer >= 2")
   # [B] earlier README: minimum 250, 1000 better; EqSim uses 1000
@@ -291,10 +311,14 @@ check_refpts <- function(Blim, Btrigger, run, refpts = NULL, it = 1) {
 #' Print check results and stop if any FAILed
 report_checks <- function(checks, stop_on_fail = TRUE,
   label = "Input checks") {
-  n <- table(factor(checks$status, levels = c("PASS", "WARN", "FAIL")))
+  n <- table(factor(checks$status, levels = c("PASS", "WARN", "FAIL",
+    "INFO")))
   message(sprintf("%s: %d PASS, %d WARN, %d FAIL", label, n["PASS"],
     n["WARN"], n["FAIL"]))
-  bad <- checks[checks$status != "PASS", ]
+  if (n["INFO"] > 0)
+    for (i in which(checks$status == "INFO"))
+      message(sprintf("  [INFO] %s: %s", checks$check[i], checks$message[i]))
+  bad <- checks[!checks$status %in% c("PASS", "INFO"), ]
   if (nrow(bad) > 0)
     for (i in seq_len(nrow(bad)))
       message(sprintf("  [%s] %s: %s", bad$status[i], bad$check[i],

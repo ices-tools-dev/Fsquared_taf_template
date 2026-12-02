@@ -114,14 +114,22 @@ recyrs_mp <- -2
 # Number of cores; default is 60% of those available
 cores <- max(1, round(parallelly::availableCores() * 0.6))
 
-# Grid of F targets for the constant-F runs (Fmsy search)
-fg_mp <- seq(0, 1.5, length = cores * 10)
+# Grid of F targets for the constant-F runs (Fmsy search): from 0 to the
+# largest historical Fbar, rounded up to 0.1. data.R warns if this ends below
+# 2 x Fmax from yield per recruit (stock possibly lightly fished); then set
+# the upper limit here by hand
+fg_max <- ceiling(max(fbar(run)) * 10) / 10
+fg_mp <- seq(0, fg_max, length = cores * 10)
 
 # Number of iterations: use few (e.g. 25) while testing, >= 500 for advice
 it <- max(25, cores * 50)
 
 # Random seed
 seed <- 987
+
+# Precision wanted for P(SB<Blim) at Fp05: half-width of its 95% Monte Carlo
+# interval. output.R warns if the iterations run give a wider interval
+mc_halfwidth <- 0.01
 
 # QUICK test run: few iterations, short grid. Use it to check that the whole
 # workflow runs before launching the full analysis. Switch on with
@@ -131,7 +139,7 @@ quick <- isTRUE(as.logical(Sys.getenv("FSQ_QUICK", "FALSE")))
 if (quick) {
   cores <- min(cores, 4)
   it <- 10
-  fg_mp <- seq(0, 1, length = 6)
+  fg_mp <- seq(0, fg_max, length = 6)
   fy <- iy + 30
   pys <- seq(fy - 5, fy)
 }

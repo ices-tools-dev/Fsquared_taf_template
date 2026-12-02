@@ -182,9 +182,8 @@ performance(fgrid) <- performance(fgrid,
   statistics=icestats[c("C", "SB", "F", "PBlim")], years=pys, type="arule")
 
 # TOLERANCE of the Fp05 search: tuning stops when P(SB<Blim) over pys is
-# within 0.05 +- tune_tol in these iterations (numerical error). output.R
-# also asks the Monte Carlo error to be <= 2 * tune_tol (2 * SE), so that the
-# numerical error stays smaller than the sampling error. Provisional values
+# within 0.05 +- tune_tol in these iterations (numerical error). Keep it below
+# the sampling error, mc_halfwidth in config.R. Provisional value
 tune_tol <- 0.005
 
 # GET Ftarget search start from FMSY(run, segreg), on the first iteration
