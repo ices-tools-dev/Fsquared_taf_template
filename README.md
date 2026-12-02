@@ -1,38 +1,4 @@
 
-- [`Fsquared`: ICES F reference points (Fp05, Fmsy) with FLR, as a TAF
-  template](#fsquared-ices-f-reference-points-fp05-fmsy-with-flr-as-a-taf-template)
-- [Quick start](#quick-start)
-- [What F² computes](#what-f²-computes)
-  - [Simulation set-up](#simulation-set-up)
-- [Structure of the template](#structure-of-the-template)
-- [Inputs: what F² needs from your
-  assessment](#inputs-what-f²-needs-from-your-assessment)
-  - [Getting `run` from your
-    assessment](#getting-run-from-your-assessment)
-- [Settings](#settings)
-  - [Lags: describing your advice
-    cycle](#lags-describing-your-advice-cycle)
-- [Checks](#checks)
-  - [Input checks
-    (`data/input_checks.csv`)](#input-checks-datainput_checkscsv)
-  - [Projection checks (`output/projection_checks.csv`,
-    `report/om_*.png`)](#projection-checks-outputprojection_checkscsv-reportom_png)
-- [Installation](#installation)
-  - [Option 1, quick: binaries from
-    r-universe](#option-1-quick-binaries-from-r-universe)
-  - [Option 2, reproducible: the pinned
-    versions](#option-2-reproducible-the-pinned-versions)
-- [Operational guidance](#operational-guidance)
-  - [Test first, then run in full](#test-first-then-run-in-full)
-  - [Parallel computing](#parallel-computing)
-  - [Unit tests](#unit-tests)
-- [Technical notes](#technical-notes)
-  - [`bias.correct` in `rlnormar1()`](#biascorrect-in-rlnormar1)
-  - [Setting the shortcut assessment error (SUGGESTED - NOT
-    STANDARD)](#setting-the-shortcut-assessment-error-suggested---not-standard)
-- [Troubleshooting](#troubleshooting)
-- [Asking for help](#asking-for-help)
-
 # `Fsquared`: ICES F reference points (Fp05, Fmsy) with FLR, as a TAF template
 
 `Fsquared` (F²) estimates the fishing mortality reference points used in
@@ -61,6 +27,33 @@ figure is written to `data/`, `output/` and `report/`.
 > marked **⚠️ Not yet tested**. Please report what works for you in the
 > [issues](https://github.com/ices-tools-dev/Fsquared_taf_template/issues).
 
+## Contents
+
+**Getting started**
+
+1.  [Quick start](#quick-start): the whole analysis in five steps
+2.  [What F² computes](#what-f²-computes): the reference points and the
+    simulation behind them
+
+**Step by step**, in the order you will need them
+
+3.  [Installation](#installation)
+4.  [Inputs: what F² needs from your
+    assessment](#inputs-what-f²-needs-from-your-assessment)
+5.  [Settings](#settings), including the
+    [lags](#lags-describing-your-advice-cycle) of your advice cycle
+6.  [Operational guidance](#operational-guidance): test run, full run,
+    parallel computing
+7.  [Checks](#checks): reading the input and [projection checks
+    (proposed, beta)](#projection-checks-proposed-beta)
+
+**Reference**
+
+8.  [Structure of the template](#structure-of-the-template)
+9.  [Technical notes](#technical-notes)
+10. [Troubleshooting](#troubleshooting)
+11. [Asking for help](#asking-for-help)
+
 # Quick start
 
 1.  **Install** R (\>= 4.2), TAF and the FLR packages (see
@@ -74,8 +67,10 @@ figure is written to `data/`, `output/` and `report/`.
     [Inputs](#inputs-what-f²-needs-from-your-assessment)), and update
     `boot/DATA.bib`.
 4.  **Edit `config.R`**: at least `Blim`, `Btrigger`, `srmodels` and the
-    lags `dl`, `ml`, `af` (lines marked `EDIT`).
-5.  **Run**:
+    lags `dl`, `ml`, `af` (lines marked `EDIT`; see
+    [Settings](#settings)).
+5.  **Run**, first a quick test, then in full (see [Operational
+    guidance](#operational-guidance)):
 
 ``` r
 library(TAF)
@@ -96,7 +91,8 @@ sourceAll()                    # data, model, output, report
 
 Results: `output/refpts.csv` (Fp05, Fmsy),
 `output/projection_checks.csv`, `data/input_checks.csv` and the figures
-in `report/`.
+in `report/`. Read the [Checks](#checks) before using the reference
+points.
 
 # What F² computes
 
@@ -124,23 +120,57 @@ in `report/`.
     with geometric-mean recruitment (`recyrs_mp`) and error on F
     (`fcv_sa`, `fphi_sa`), giving a TAC that is applied to the OM.
 - Lags: data lag `dl`, management lag `ml`, advice every `af` years.
+- Risk and catch are averaged over the performance years `pys` at the
+  end of the projection, taken to represent the long term.
 
-# Structure of the template
+# Installation
 
-| File | Stage | What it does |
-|----|----|----|
-| `boot/initial/data/run.rda` | input | Your assessment `FLStock` `run` (+ optional `refpts`) |
-| `boot/DATA.bib` | input | Declares the input file for TAF |
-| `boot/SOFTWARE.bib` | input | FLR packages pinned to validated versions |
-| **`config.R`** | input | **All user settings, the only script you normally edit** |
-| `data.R` | data | Software check, input checks |
-| `model.R` → `model_fsquared.R` | model | OM conditioning, OM checks, F grid, Fp05 tuning |
-| `output.R` → `output_fsquared.R` | output | Fmsy, Fp05, projection checks, tables |
-| `report.R` → `report_fsquared.R` | report | Figures |
-| `utilities_checks.R` |  | Input and settings checks |
-| `utilities_software.R` |  | Package loading and version checks |
-| `utilities_fsquared.R` |  | ICES performance statistics (`icestats`) |
-| `tests/` |  | Unit tests (`Rscript tests/run_tests.R`) |
+F² depends on FLR packages that change frequently and are rarely tagged.
+`boot/SOFTWARE.bib` therefore pins each package to the **commit
+validated with this template** (WKTSAT3, December 2026). There are two
+ways to install.
+
+## Option 1, quick: binaries from r-universe
+
+``` r
+install.packages(c("TAF", "testthat"), repos = "https://cloud.r-project.org")
+
+install.packages(c("FLCore", "ggplotFL", "FLasher", "FLBRP", "FLSRTMB", "mse",
+  "msemodules", "mseviz"),
+  repos = c(FLR = "https://flr.r-universe.dev",
+    CRAN = "https://cloud.r-project.org"))
+```
+
+r-universe always serves the latest versions. `data.R` compares them
+with `boot/SOFTWARE.bib` and stops if a package is missing or older, and
+warns if it is newer than validated. You can run the check yourself:
+
+``` r
+source("utilities_software.R")
+check_fsquared_software()
+```
+
+> ⚠️ **Not yet tested:** a fresh installation with these commands. The
+> template was run with packages installed in October 2026, which match
+> the pins; the warning for newer versions has not been triggered yet.
+
+## Option 2, reproducible: the pinned versions
+
+For benchmarks and final advice, install exactly the pinned commits into
+`boot/library`. The scripts then load packages from there automatically.
+
+``` r
+library(TAF)
+taf.boot(software = TRUE)
+```
+
+This compiles from source, which on Windows needs
+[Rtools](https://cran.r-project.org/bin/windows/Rtools/), and takes a
+while.
+
+> ⚠️ **Not yet tested:** `taf.boot(software = TRUE)` with this
+> `SOFTWARE.bib`, i.e. building the pinned commits and loading them from
+> `boot/library`.
 
 # Inputs: what F² needs from your assessment
 
@@ -157,8 +187,8 @@ in `report/`.
 - optionally an `FLPar` called `refpts` with `Blim` and `Btrigger`, used
   only to cross-check the values in `config.R`.
 
-`data.R` checks all of this (see `data/input_checks.csv`) and stops with
-a message naming the problem.
+`data.R` checks all of this (see [Input checks](#input-checks)) and
+stops with a message naming the problem.
 
 ## Getting `run` from your assessment
 
@@ -219,14 +249,13 @@ checked by `check_settings()` and `check_refpts()`.
 
 ## Lags: describing your advice cycle
 
-`dl`, `ml` and `af` are key parameters: they define far how behind our
-perception of the stock is behind the TACs, and thus **affect Fp05**.
-Every extra year between the last data and the year the TAC allows a
-wider gap between the true stock status and what the advice assumed, and
-longer lags can give higher P(SSB \< Blim) at a given F, and lower Fp05.
-**Copying another stock’s values, or keeping the defaults unchecked, can
-bias the reference points.** Check them against your working group’s
-timetable:
+`dl`, `ml` and `af` define how far the advice lags behind the true state
+of the stock, and thus **affect Fp05**. Every extra year between the
+last data year and the year the TAC applies widens the gap between the
+true stock status and what the advice assumed: longer lags can give a
+higher P(SSB \< Blim) at a given F, and a lower Fp05. **Copying another
+stock’s values, or keeping the defaults unchecked, can bias the
+reference points.** Check them against your working group’s timetable:
 
 - **`dl` (data lag)**: years from the last year of catch data to the
   year the assessment is carried out.
@@ -252,102 +281,6 @@ shortcut estimates SSB in the last data year. Its benefit can instead be
 reflected in a smaller `bcv_sa`. `iy` is the year of the first simulated
 assessment; it only affects the start of the projections, not the
 long-term reference points.
-
-# Checks
-
-F² checks its inputs before simulating, and the simulations afterwards.
-Input checks can stop the run; projection checks only warn.
-
-## Input checks (`data/input_checks.csv`)
-
-Each check is `PASS`, `WARN` or `FAIL`; any `FAIL` stops `data.R`.
-Checks are of two kinds only:
-
-- **`FAIL`: preconditions.** Without them the code stops or returns
-  wrong results without an error:
-  - **FLStock**: class; one iteration, unit, season and area; no `NA` or
-    negative values in any slot used; maturity and spawning fractions
-    within \[0, 1\], with some mature ages; `harvest` units; fbar range;
-    SSB and recruitment \> 0.
-  - **Settings**: all present; years, lags, SR models, `sr_rho`,
-    conditioning options, CVs, F grid, iterations and cores within what
-    the functions accept.
-  - **Reference points**: Blim and Btrigger are single positive numbers.
-- **`WARN`: ICES guidance and consistency.** The analysis runs but may
-  not follow ICES practice: `bcv_sa = 0` (no assessment error), fewer
-  than 500 iterations, Blim not below Btrigger, Blim outside the
-  observed SSB range (often a units error), Blim/Btrigger different from
-  the `refpts` stored with the input.
-
-Each check in `utilities_checks.R` is marked `[A]` (precondition) or
-`[B]` (guidance) with its reason. Please follow the same rule when
-adding checks.
-
-## Projection checks (`output/projection_checks.csv`, `report/om_*.png`)
-
-- **P(SSB \< Blim) with F = 0** should stay near 0; otherwise Blim and
-  the SR model are inconsistent.
-- **Recruitment at historical SSB** should resemble historical
-  recruitment.
-- **Inter-annual change in SSB** should be small in `pys`; otherwise
-  increase `fy`.
-- **Tuning** reached P(SSB \< Blim) = 5% within tolerance.
-- **Monte Carlo error** of P(SSB \< Blim): increase `it` until 2 × SE
-  \<= 0.01.
-- **Fmsy not at the edge** of `fg_mp`, and Fp05 inside the grid.
-
-All of these ran in the quick test, but only the Monte Carlo error check
-has been seen to warn. ⚠️ **Not yet tested:** the warnings of the other
-checks.
-
-# Installation
-
-F² depends on FLR packages that change frequently and are rarely tagged.
-`boot/SOFTWARE.bib` therefore pins each package to the **commit
-validated with this template** (WKTSAT3, December 2026). There are two
-ways to install.
-
-## Option 1, quick: binaries from r-universe
-
-``` r
-install.packages(c("TAF", "testthat"), repos = "https://cloud.r-project.org")
-
-install.packages(c("FLCore", "ggplotFL", "FLasher", "FLBRP", "FLSRTMB", "mse",
-  "msemodules", "mseviz"),
-  repos = c(FLR = "https://flr.r-universe.dev",
-    CRAN = "https://cloud.r-project.org"))
-```
-
-r-universe always serves the latest versions. `data.R` compares them
-with `boot/SOFTWARE.bib` and stops if a package is missing or older, and
-warns if it is newer than validated. You can run the check yourself:
-
-> ⚠️ **Not yet tested:** a fresh installation with these commands. The
-> template was run with packages installed in October 2026, which match
-> the pins; the warning for newer versions has not been triggered yet.
-
-``` r
-source("utilities_software.R")
-check_fsquared_software()
-```
-
-## Option 2, reproducible: the pinned versions
-
-For benchmarks and final advice, install exactly the pinned commits into
-`boot/library`. The scripts then load packages from there automatically.
-
-``` r
-library(TAF)
-taf.boot(software = TRUE)
-```
-
-This compiles from source, which on Windows needs
-[Rtools](https://cran.r-project.org/bin/windows/Rtools/), and takes a
-while.
-
-> ⚠️ **Not yet tested:** `taf.boot(software = TRUE)` with this
-> `SOFTWARE.bib`, i.e. building the pinned commits and loading them from
-> `boot/library`.
 
 # Operational guidance
 
@@ -387,6 +320,108 @@ FLR package used is pinned. They run in about a minute and need only
 
 > ⚠️ **Not yet tested:** running the tests in an R library holding only
 > these packages; they were run with the full FLR stack installed.
+
+# Checks
+
+F² checks its inputs before simulating, and the simulations afterwards.
+Input checks can stop the run; projection checks only warn.
+
+## Input checks
+
+Written to `data/input_checks.csv`. Each check is `PASS`, `WARN` or
+`FAIL`; any `FAIL` stops `data.R`. Checks are of two kinds only:
+
+- **`FAIL`: preconditions.** Without them the code stops or returns
+  wrong results without an error:
+  - **FLStock**: class; one iteration, unit, season and area; no `NA` or
+    negative values in any slot used; maturity and spawning fractions
+    within \[0, 1\], with some mature ages; `harvest` units; fbar range;
+    SSB and recruitment \> 0.
+  - **Settings**: all present; years, lags, SR models, `sr_rho`,
+    conditioning options, CVs, F grid, iterations and cores within what
+    the functions accept.
+  - **Reference points**: Blim and Btrigger are single positive numbers.
+- **`WARN`: ICES guidance and consistency.** The analysis runs but may
+  not follow ICES practice: `bcv_sa = 0` (no assessment error), fewer
+  than 500 iterations, Blim not below Btrigger, Blim outside the
+  observed SSB range (often a units error), Blim/Btrigger different from
+  the `refpts` stored with the input.
+
+Each check in `utilities_checks.R` is marked `[A]` (precondition) or
+`[B]` (guidance) with its reason. Please follow the same rule when
+adding checks.
+
+## Projection checks (proposed, beta)
+
+> 🧪 **Proposed, not standard.** These checks are a first proposal. They
+> are not established ICES diagnostics, their thresholds are
+> provisional, and they only warn. Use them as prompts for a closer
+> look, not as pass/fail criteria. Comments are welcome in the
+> [issues](https://github.com/ices-tools-dev/Fsquared_taf_template/issues).
+
+Written to `output/projection_checks.csv`, with figures in `report/`
+(`om_f0_pblim.png`, `om_recruitment.png`, `ssb_fp05.png`). Fp05 and Fmsy
+rest on two assumptions: the operating model is plausible for the stock,
+and the risk and catch averaged over `pys` are long-term values
+estimated precisely enough. Each check targets one of them:
+
+| Check | Why it matters | Current rule (else `WARN`) |
+|----|----|----|
+| **Risk without fishing**: P(SSB \< Blim) at F = 0, mean over `pys` | The part of the 5% reached with no fishing at all; the larger it is, the lower Fp05. Not necessarily an error (see below). At 5% or more no F meets the criterion, and `model.R` stops. | \<= 0.01 |
+| **Recruitment at historical SSB** | Projected at the historical mean SSB, the SR model should give recruitment like that observed. | projected / historical median within ±20% |
+| **SSB stable in `pys`**, at Fp05 | Results averaged over `pys` are meant to be long-term. If SSB is still trending, they depend on the starting stock and on `fy`. | trend in median SSB (log-linear fit) \< 2% per year |
+| **Tuning converged** | Numerical: the bisection found an F whose P(SSB \< Blim) is 5% *in these iterations*. | \|P − 0.05\| \<= `tune_tol` (0.005) |
+| **Monte Carlo error** of P(SSB \< Blim) at Fp05 | Sampling: the iterations are a sample of the OM, and P has an error that tuning cannot remove. The message gives the iterations needed. | 2 × SE \<= 2 × `tune_tol` (0.01) |
+| **Grid edges** | Fmsy at either end of `fg_mp` may be an artefact of the grid. | Fmsy not at an end of `fg_mp`; Fp05 \<= max(`fg_mp`) |
+
+`output/refpts.csv` reports the risk at F = 0 (`PBlim_at_F0`) and 2 × SE
+(`PBlim_at_Fp05_mc95`) with the reference points.
+
+**How to read them:**
+
+- **Risk at F = 0 is not necessarily an error.** An OM conditioned on a
+  low-productivity regime (e.g. a low recruitment plateau above the
+  breakpoint), or with high or strongly autocorrelated recruitment
+  variability, can legitimately give risk \> 0 without fishing. The
+  warning then says how much of the 5% is used before any fishing;
+  report it with Fp05. Check Blim, `srmodels` and `sr_years` only if
+  this is not intended.
+- **Tuning and Monte Carlo error answer different questions.** With a
+  fixed seed, P(SSB \< Blim) is a deterministic function of F over the
+  same iterations, so tuning can reach 5% ± `tune_tol` with any number
+  of iterations. The SE, from the per-iteration proportion of `pys`
+  years below Blim, measures how well those iterations represent the OM.
+  2 × SE is roughly the half-width of a 95% interval: the rule asks that
+  the true risk at Fp05 lies within about 4–6%. The tuning tolerance is
+  set to half of that, so that numerical error stays below sampling
+  error. Depending on how correlated the `pys` years are, this needs
+  roughly 300 to 1900 iterations, possibly more than the 500
+  recommended.
+- **All thresholds are provisional** (0.01, ±20%, 2% per year, 0.01).
+  None comes from ICES guidance. The checks give no measure of the
+  uncertainty of Fp05 itself, only of P(SSB \< Blim) at Fp05.
+
+All of these checks ran in the quick test, but only the Monte Carlo
+error check has been seen to warn. The stop at F = 0 was tested with an
+artificially high Blim. ⚠️ **Not yet tested:** the warnings of the other
+checks in a real run.
+
+# Structure of the template
+
+| File | Stage | What it does |
+|----|----|----|
+| `boot/initial/data/run.rda` | input | Your assessment `FLStock` `run` (+ optional `refpts`) |
+| `boot/DATA.bib` | input | Declares the input file for TAF |
+| `boot/SOFTWARE.bib` | input | FLR packages pinned to validated versions |
+| **`config.R`** | input | **All user settings, the only script you normally edit** |
+| `data.R` | data | Software check, input checks |
+| `model.R` → `model_fsquared.R` | model | OM conditioning, OM checks, F grid, Fp05 tuning |
+| `output.R` → `output_fsquared.R` | output | Fmsy, Fp05, projection checks, tables |
+| `report.R` → `report_fsquared.R` | report | Figures |
+| `utilities_checks.R` |  | Input and settings checks |
+| `utilities_software.R` |  | Package loading and version checks |
+| `utilities_fsquared.R` |  | ICES performance statistics (`icestats`) |
+| `tests/` |  | Unit tests (`Rscript tests/run_tests.R`) |
 
 # Technical notes
 
@@ -434,14 +469,22 @@ error on F, the ICES EqSim defaults are `fcv_sa = 0.212` and
   do.
 - **Packages missing or older than validated**: see
   [Installation](#installation).
-- **P(SSB \< Blim) \> 0 with F = 0**: Blim is not consistent with the SR
-  model. Revisit Blim, `srmodels` or `sr_years`.
+- **P(SSB \< Blim) \> 0 with F = 0**: see the [projection
+  checks](#projection-checks-proposed-beta). Check first that Blim,
+  `srmodels` and `sr_years` are what you intended; if they are, the risk
+  may be a real property of the OM (e.g. a low-productivity regime) and
+  should be reported rather than “fixed”.
+- **`model.R` stops with “With F = 0, P(SB\<Blim) over pys is already
+  …”**: no F gives 5% risk, so Fp05 is not defined for this OM. See the
+  previous point; the risk by year is saved in `model/om_f0.rda`.
 - **`model.R` stops with “… lies outside the tuning range”**: the F
   giving 5% risk is outside the search range. Widen it in
   `model_fsquared.R` (`tune_range`, or the range of `tune0`); check
   `output/fgrid.csv` from a quick run. ⚠️ Not yet tested: this message
   has not been triggered since the fix.
-- **Tuning reached 5% only roughly**: `it` is too small; increase it.
+- **Tuning reached 5% only roughly**: with few iterations P(SSB \< Blim)
+  changes in steps too coarse to land within the tolerance; increase
+  `it`.
 - **Fmsy at the edge of the grid**: extend `fg_mp`.
 - **Different results on another computer**: compare
   `data/software.csv`, or use `taf.boot(software = TRUE)` (⚠️ not yet
