@@ -271,11 +271,11 @@ by `check_settings()` and `check_refpts()`.
 | `bcv_sa` | 0 | CV of the error on SSB in the shortcut assessment (EqSim default) |
 | `fcv_sa`, `fphi_sa` | 0.212, 0.423 | CV and autocorrelation of the error on F (EqSim defaults, WKMSYREF4) |
 | `recyrs_mp` | -2 | Years of recruitment for the forecast geometric mean |
-| `cores` | 60% of cores | Parallel workers |
-| `fg_mp` | 0 to max historical Fbar | F grid for Fmsy; `data.R` warns if it ends below 2 × Fmax per recruit (stock possibly lightly fished) |
+| `cores` | `min(6, available)` | Parallel workers; results do not depend on it |
+| `fg_mp` | 60 values, 0 to max historical Fbar | F grid for Fmsy; `data.R` warns if it ends below 2 × Fmax per recruit (stock possibly lightly fished) |
 | `fg_refine` | 0 | Extra F values in a second grid pass, near the catch maximum and the 5% risk crossing |
 | `fp05_search` | `"bisect"` | Search for F05_noAR and Fp05: `"bisect"` (`tunebisect()`) or `"interp"` (see below) |
-| `it` | `max(25, 50 * cores)` | Iterations; **>= 500 for advice** |
+| `it` | 500 | Iterations; **>= 500 for advice** |
 | `seed` | 987 | Random seed |
 | `mc_halfwidth` | 0.01 | Half-width wanted for the 95% interval of P(SSB < Blim) at Fp05 |
 
@@ -329,8 +329,7 @@ reference points.
 Run with `Sys.setenv(FSQ_QUICK = "true")` first: 10 iterations, a 6-value
 F grid and 30 projection years. Results will be rough; the aim is to see the
 whole workflow run and to read the checks. Then run with at
-least 500 iterations (1000 is better if memory allows) and a grid length that
-is a multiple of `cores`.
+least 500 iterations (1000 is better if memory allows).
 
 ## Faster search for Fp05 (optional)
 

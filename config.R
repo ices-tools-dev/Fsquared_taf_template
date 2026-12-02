@@ -111,15 +111,17 @@ recyrs_mp <- -2
 
 # -- COMPUTING
 
-# Number of cores; default is 60% of those available
-cores <- max(1, round(parallelly::availableCores() * 0.6))
+# Number of cores. Results do not depend on it; more than 6 gains little,
+# and 1 works (sequential, slower)
+cores <- min(6, parallelly::availableCores())
 
 # Grid of F targets for the constant-F runs (Fmsy search): from 0 to the
 # largest historical Fbar, rounded up to 0.1. data.R warns if this ends below
 # 2 x Fmax from yield per recruit (stock possibly lightly fished); then set
 # the upper limit here by hand
 fg_max <- ceiling(max(fbar(run)) * 10) / 10
-fg_mp <- seq(0, fg_max, length = cores * 10)
+# the 60 values do not depend on cores, so results do not either
+fg_mp <- seq(0, fg_max, length = 60)
 
 # Extra F values in a second pass of the grid, near the maximum median catch
 # and where P(SB<Blim) first reaches 5% (0: none). Useful with a coarse
@@ -133,8 +135,9 @@ fg_refine <- 0
 #     about 3 times faster with a 12 + 12 grid
 fp05_search <- "bisect"
 
-# Number of iterations: use few (e.g. 25) while testing, >= 500 for advice
-it <- max(25, cores * 50)
+# Number of iterations: >= 500 for advice. Run time grows about linearly
+# with it
+it <- 500
 
 # Random seed
 seed <- 987
