@@ -18,13 +18,15 @@
 # Before: data/input.rda (run, settings; created and checked by data.R)
 # After:  model/fsquared.rda
 #   - om:      operating model, FLom
-#   - srpars:  bootstrapped SR parameters, FLPar
+#   - srpars:  SR parameters per iteration (a, b, m, sigmaR, rho), FLPar
 #   - fgrid:   constant-F runs over fg_mp, FLmses (for Fmsy)
 #   - tune0:   F giving P(SB<Blim) = 5% without Btrigger, FLmse
 #   - tune:    F giving P(SB<Blim) = 5% with Btrigger (Fp05), FLmse
-#   - om_checks: OM diagnostics (F=0 risk by year, recruitment)
+#   - om_checks: OM diagnostics (F=0 risk by year, recruitment, B0,
+#                backcast of the input)
 #   - PBlim_F0:  P(SB<Blim) at F=0, mean over pys
 #   - tune_tol:  tolerance of the Fp05 search
+#   - idx, Blim_it: input iteration and Blim of each OM iteration
 
 library(TAF)
 mkdir("model")
@@ -37,10 +39,19 @@ source("utilities_fsquared.R")
 # LOAD validated inputs and settings (see config.R)
 load("data/input.rda")
 
-# Reference points used by the OM: values in config.R
-refpts <- FLPar(c(Blim = Blim, Btrigger = Btrigger))
-
 set.seed(seed)
+
+# OM ITERATIONS: point estimates propagated, or assessment iterations
+# resampled (idx: input iteration used by each OM iteration)
+nrun <- dims(run)$iter
+idx <- om_iter_index(nrun, it)
+
+# Reference points used by the OM: values in config.R, Blim per iteration
+Blim_it <- blim_iters(Blim, idx, nrun)
+refpts <- if (length(unique(Blim_it)) == 1)
+  FLPar(c(Blim = Blim_it[1], Btrigger = Btrigger)) else
+  FLPar(array(rbind(Blim_it, Btrigger), dim = c(2, it), dimnames = list(
+    params = c("Blim", "Btrigger"), iter = seq_len(it))))
 
 # PARALLEL setup via doFuture
 if(os.linux()) {
@@ -55,15 +66,20 @@ options(doFuture.rng.onMisuse="ignore")
 # OM conditioning
 #===============================================================================
 
-# Stock-recruitment relationship(s)
-# The file utilities_fsquared.R has code examples to condition the OM
-# using stock recruitment parameters estimated by the stock assessment
-# model, like SS3, SAM and a4a.
+# TEST internal consistency of the input: backcast with its own recruitment
+# and catch (or Fbar) should reproduce SSB and Fbar (report only)
+backcast <- backcast_run(run)
 
-# BOOTSTRAP and SELECT model by largest logLik, on SR pairs in sr_years
-srpars <- bootstrapSR(window(run, start=min(sr_years), end=max(sr_years)),
-  iters=it, spr0=mean(spr0y(run)[, ac(spryrs)]), models=srmodels,
-  verbose=FALSE)
+# Stock-recruitment relationship(s)
+# To use SR parameters estimated by the assessment model (e.g. SS3, a4a),
+# see README, 'Stock-recruitment from the assessment model'.
+
+# FIT and SELECT model by largest logLik, on SR pairs in sr_years:
+# bootstrapped pairs (1 iteration), the pairs of each assessment iteration,
+# or segmented regression with breakpoint at Blim (see fit_sr_om())
+srpars <- fit_sr_om(window(run, start=min(sr_years), end=max(sr_years)),
+  idx=idx, models=srmodels, blim=Blim_it,
+  spr0=mean(spr0y(run)[, ac(spryrs)]))
 
 # GENERATE future deviances: lognormal, autocorrelated unless sr_rho = 0.
 # bootstrapSR() estimates parameters without the lognormal bias correction,
@@ -73,7 +89,7 @@ srdevs <- rlnormar1(sdlog=srpars$sigmaR,
   years=seq(dy, fy), bias.correct=FALSE)
 
 # BUILD FLom, OM FLR object
-om <- FLom(stock=propagate(run, it), refpts=refpts, model="mixedsrr",
+om <- FLom(stock=om_stock(run, idx), refpts=refpts, model="mixedsrr",
   params=srpars, deviances=srdevs, name=stkname)
 
 # SETUP om future: weights, maturity, M and selectivity from the last
@@ -117,9 +133,14 @@ om_rec <- list(
   projected = c(rec(ssbhistorical)[, ac(fy-1)]),
   historical = c(iterMedians(rec(ssbhistorical)[, ac(sr_years)])))
 
+# B0: mean SSB over pys with F = 0, per iteration (unfished SSB under the
+# OM's SR and current biology). ICES (WKNEWREF 2024) asks Blim to be
+# reviewed if below 15% of B0; checked in output.R
+B0 <- c(yearMeans(ssb(f0)[, ac(pys)]))
+
 # Biomass stability in pys is checked in output.R on the Fp05 run
 
-om_checks <- list(f0=om_f0, rec=om_rec)
+om_checks <- list(f0=om_f0, rec=om_rec, B0=B0, backcast=backcast)
 
 #===============================================================================
 # MP
@@ -166,9 +187,9 @@ performance(fgrid) <- performance(fgrid,
 # numerical error stays smaller than the sampling error. Provisional values
 tune_tol <- 0.005
 
-# GET Ftarget search start from FMSY(run, segreg)
-rps <- brp(FLBRP(run, sr=fmle(as.FLSR(run, model="segreg"),
-  control=list(trace=0))))
+# GET Ftarget search start from FMSY(run, segreg), on the first iteration
+rps <- brp(FLBRP(iter(run, 1), sr=fmle(as.FLSR(iter(run, 1),
+  model="segreg"), control=list(trace=0))))
 
 # FIND F giving P(B < Blim) = 5% WITHOUT Btrigger; starting point for Fp05
 tune0 <- tunebisect(om, control=arule, args=mseargs,
@@ -188,7 +209,7 @@ check_tuning(tune0, round(mean(fmsy(rps)), 3) * c(0.50, 1.50),
   "F with 5% risk without Btrigger")
 
 # SET Btrigger
-args(arule$hcr)$trigger <- refpts(om)$Btrigger
+args(arule$hcr)$trigger <- Btrigger
 
 # FIND Fp05: Ftarget that gives mean P(B < Blim) = 5% WITH Btrigger.
 # Btrigger can only lower F, so Fp05 is at least the F found above: search
@@ -208,4 +229,4 @@ args(control(tune, "hcr"))$target
 
 # SAVE
 save(fgrid, om, srpars, tune, tune0, om_checks, PBlim_F0, tune_tol, mseargs,
-  file="model/fsquared.rda")
+  idx, Blim_it, file="model/fsquared.rda")

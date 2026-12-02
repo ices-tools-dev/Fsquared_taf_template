@@ -22,8 +22,9 @@ fsq_settings <- c("stkname", "Blim", "Btrigger", "iy", "dl", "ml", "af", "dy",
   "conditioning_fun", "bcv_sa", "fcv_sa", "fphi_sa", "recyrs_mp", "cores",
   "fg_mp", "it", "seed")
 
-# SR models supported by FLSRTMB::bootstrapSR()
-fsq_srmodels <- c("segreg", "bevholt", "ricker")
+# SR models supported: FLSRTMB::bootstrapSR() or fmle() models, and
+# segmented regression with the breakpoint fixed at Blim (fit_sr_blim())
+fsq_srmodels <- c("segreg", "bevholt", "ricker", "segreg_blim")
 
 # .chk {{{
 .chk <- function(check, ok, fail = "FAIL", msg_ok = "", msg_bad = "") {
@@ -36,7 +37,8 @@ fsq_srmodels <- c("segreg", "bevholt", "ricker")
 
 #' Check that the assessment output contains everything Fsquared needs
 #'
-#' @param run FLStock with the assessment estimates (1 iteration)
+#' @param run FLStock with the assessment estimates: point estimates
+#'   (1 iteration) or iterations from the assessment uncertainty
 check_run <- function(run) {
 
   # [A] FLom() and fwdWindow() need an FLStock
@@ -49,14 +51,12 @@ check_run <- function(run) {
   dms <- dims(run)
   rng <- range(run)
 
-  # [A] propagate(run, it) fails if run already has several iterations
-  # JT: Like EqSim, initial stock and biology based on MLE values or inputs,
-  #     so this will warn if more realizations than those. Or should be flexible
-  #     to allow user-input of multiple iters (i.e. sampled from assessment 
-  #     uncertainty)
-  out$iter <- .chk("run.iter", dms$iter == 1, msg_ok = "1 iteration",
-    msg_bad = paste0(dms$iter, " iterations found; provide the point ",
-      "estimate (1 iteration), e.g. iterMedians(run)."))
+  # Information only: point estimates (as EqSim) or assessment iterations
+  # (e.g. a4a MCMC, SS3 MVLN), resampled to 'it' OM iterations in model.R
+  out$iter <- .chk("run.iter", TRUE, msg_ok = if (dms$iter == 1)
+    "1 iteration (point estimates): propagated to 'it' OM iterations" else
+    paste0(dms$iter, " iterations (assessment uncertainty): resampled to ",
+      "'it' OM iterations, SR fitted to each"))
 
   # [A] ssb(), fbar() and the projections assume one unit, season and area
   # (conversions from SS3 often keep seasons or units)
@@ -166,6 +166,10 @@ check_settings <- function(s, run) {
     msg_ok = paste(s$srmodels, collapse = ", "),
     msg_bad = paste0("srmodels must be some of: ",
       paste(fsq_srmodels, collapse = ", ")))
+  # [A] fit_sr_blim() fits only the fixed-breakpoint model
+  out$srb <- .chk("settings.srmodels.segreg_blim",
+    !("segreg_blim" %in% s$srmodels) || length(s$srmodels) == 1,
+    msg_ok = "", msg_bad = "'segreg_blim' must be used on its own in srmodels")
   out$sry <- .chk("settings.sr_years", length(s$sr_years) > 0 &&
     all(s$sr_years %in% yrs), msg_ok = paste0("SR fitted to ",
       min(s$sr_years), "-", max(s$sr_years)),
@@ -229,25 +233,38 @@ check_settings <- function(s, run) {
 # check_refpts {{{
 
 #' Check Blim and Btrigger against the assessment and any refpts supplied
-check_refpts <- function(Blim, Btrigger, run, refpts = NULL) {
+#'
+#' Blim can be a single value or one value per iteration: of length
+#' dims(run)$iter (resampled with the stock in model.R) or of length 'it'.
+check_refpts <- function(Blim, Btrigger, run, refpts = NULL, it = 1) {
 
   sb <- c(ssb(run))
+  nrun <- dims(run)$iter
   out <- list()
 
-  # [A] the OM and the advice rule need single positive values
+  # [A] the OM and the advice rule need positive values, one Btrigger and
+  # one Blim per OM iteration (or a single Blim)
+  nok <- unique(c(1, if (nrun > 1) nrun, it))
   out$num <- .chk("refpts.values", is.numeric(Blim) && is.numeric(Btrigger) &&
-    length(Blim) == 1 && length(Btrigger) == 1 && isTRUE(Blim > 0) &&
-    isTRUE(Btrigger > 0), msg_ok = paste0("Blim=", Blim, ", Btrigger=",
-      Btrigger), msg_bad = "Blim and Btrigger must be single positive numbers")
+    length(Blim) %in% nok && length(Btrigger) == 1 && !anyNA(Blim) &&
+    all(Blim > 0) && isTRUE(Btrigger > 0),
+    msg_ok = paste0("Blim=", if (length(Blim) == 1) Blim else paste0(
+      "median ", round(median(Blim)), " (", length(Blim), " values)"),
+      ", Btrigger=", Btrigger),
+    msg_bad = paste0("Btrigger must be a single positive number and Blim ",
+      "positive, of length ", paste(nok, collapse = " or ")))
   if (out$num$status == "FAIL")
     return(out$num)
 
   # [B] ICES definitions: MSY Btrigger >= Bpa > Blim
-  out$order <- .chk("refpts.order", Blim < Btrigger, fail = "WARN",
+  out$order <- .chk("refpts.order", all(Blim < Btrigger), fail = "WARN",
     msg_ok = "Blim < Btrigger", msg_bad = paste0("Blim should be smaller ",
-      "than Btrigger (ICES: MSY Btrigger >= Bpa > Blim)"))
+      "than Btrigger (ICES: MSY Btrigger >= Bpa > Blim)",
+      if (length(Blim) > 1) paste0(" in all iterations (",
+        sum(Blim >= Btrigger), " are not)")))
   # [B] mainly catches unit errors (e.g. tonnes vs thousand tonnes)
-  out$range <- .chk("refpts.Blim.range", Blim > min(sb) && Blim < max(sb),
+  mb <- median(Blim)
+  out$range <- .chk("refpts.Blim.range", mb > min(sb) && mb < max(sb),
     fail = "WARN", msg_ok = paste0("Blim within observed SSB (",
       round(min(sb)), "-", round(max(sb)), ")"),
     msg_bad = paste0("Blim outside the observed SSB range (", round(min(sb)),
@@ -256,8 +273,8 @@ check_refpts <- function(Blim, Btrigger, run, refpts = NULL) {
   # [B] consistency with the reference points stored with the input
   if (!is.null(refpts) && is(refpts, "FLPar")) {
     for (p in intersect(c("Blim", "Btrigger"), dimnames(refpts)$params)) {
-      v <- c(refpts[p])[1]
-      given <- get(p)
+      v <- median(c(refpts[p]))
+      given <- median(get(p))
       out[[p]] <- .chk(paste0("refpts.match.", p),
         isTRUE(abs(given / v - 1) < 1e-3), fail = "WARN", msg_ok = "",
         msg_bad = paste0(p, " in config.R (", given, ") differs from ",

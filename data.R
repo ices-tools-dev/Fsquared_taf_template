@@ -44,7 +44,7 @@ settings <- mget(intersect(fsq_settings, ls()))
 # CHECK settings and reference points
 input_checks <- rbind(input_checks,
   check_settings(settings, run),
-  check_refpts(Blim, Btrigger, run, refpts))
+  check_refpts(Blim, Btrigger, run, refpts, it = it))
 
 write.taf(input_checks, dir = "data", quote = TRUE)
 report_checks(input_checks)

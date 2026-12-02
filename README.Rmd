@@ -31,6 +31,11 @@ Colin Millar (ICES).
 > tested**. Please report what works for you in the
 > [issues](https://github.com/ices-tools-dev/Fsquared_taf_template/issues).
 
+> 📋 **Open issues for review.** Methods and choices that still need a
+> decision, a test or a closer look are listed in
+> **[OPEN_ISSUES.md](OPEN_ISSUES.md)**. Please read it before relying on the
+> results, and add to it.
+
 ## Contents
 
 **Getting started**
@@ -56,6 +61,7 @@ Colin Millar (ICES).
 9. [Technical notes](#technical-notes)
 10. [Troubleshooting](#troubleshooting)
 11. [Asking for help](#asking-for-help)
+12. [Open issues](OPEN_ISSUES.md)
 
 # Quick start
 
@@ -103,14 +109,23 @@ the reference points.
 | **Fp05** | F target of the ICES advice rule (hockey stick with MSY Btrigger) for which the mean probability of SSB < Blim over the performance years `pys` is 5%. Found by bisection (`tunebisect()`). |
 | **Fmsy** | F giving the maximum median long-term catch at constant F (no Btrigger), from a grid of F values (`fg_mp`), **capped at Fp05** as in the ICES guidelines. |
 | F05 without AR | F giving 5% risk at constant F; reported for reference and used to start the Fp05 search. |
+| B0, Blim/B0 | B0: mean SSB over `pys` with F = 0 in the OM (unfished SSB under the SR and current biology). ICES guidelines (WKNEWREF 2024) ask for the derivation of Blim to be reviewed if Blim < 15% of B0. |
+
+Reference points are also reported with ICES rounding
+(`icesAdvice::icesRound()`) in `output/refpts_ices.csv`.
 
 ## Simulation set-up
 
-* **Operating model (OM)**: the assessment `FLStock` replicated `it` times.
-  Recruitment from stock–recruitment models bootstrapped with
-  `FLSRTMB::bootstrapSR()` (best model by likelihood per iteration) with
-  log-normal AR(1) deviances (default). Future weights, maturity, M and
-  selectivity from the last `conditioning_ny` years, averaged or resampled.
+* **Operating model (OM)**: the assessment `FLStock` replicated `it` times,
+  or, if `run` holds iterations from the assessment uncertainty (e.g. a4a
+  MCMC, SS3 MVLN), those iterations resampled to `it`. Recruitment from
+  stock–recruitment models bootstrapped with `FLSRTMB::bootstrapSR()`
+  (point estimates) or fitted with `fmle()` to the SR pairs of each
+  assessment iteration; best model by likelihood per iteration. Optionally
+  segmented regression with the breakpoint fixed at Blim (`"segreg_blim"`,
+  EqSim `SegregBlim`). Log-normal AR(1) deviances (default). Future weights,
+  maturity, M and selectivity from the last `conditioning_ny` years, averaged
+  or resampled.
 * **Management procedure (MP)**, the ICES advice cycle:
   * *Estimation* (`shortcut.sa`): the "assessment" is the OM SSB with
     log-normal error of CV `bcv_sa` (default 0, as EqSim); there is no
@@ -134,13 +149,17 @@ with this template** (WKTSAT3, December 2026). There are two ways to install.
 ## Option 1, quick: binaries from r-universe
 
 ```{r install, eval=FALSE}
-install.packages(c("TAF", "testthat"), repos = "https://cloud.r-project.org")
+install.packages(c("TAF", "testthat", "icesAdvice"),
+  repos = "https://cloud.r-project.org")
 
 install.packages(c("FLCore", "ggplotFL", "FLasher", "FLBRP", "FLSRTMB", "mse",
   "msemodules", "mseviz"),
   repos = c(FLR = "https://flr.r-universe.dev",
     CRAN = "https://cloud.r-project.org"))
 ```
+
+`icesAdvice` (CRAN) is only used for ICES rounding of the reported
+reference points; it is not pinned in `boot/SOFTWARE.bib`.
 
 r-universe always serves the latest versions. `data.R` compares them with
 `boot/SOFTWARE.bib` and stops if a package is missing or older, and warns if
@@ -176,8 +195,11 @@ This compiles from source, which on Windows needs
 
 `boot/data/run.rda` must contain an `FLStock` called **`run`** with
 
-* the assessment **point estimates** (1 iteration), a single unit, season and
-  area;
+* a single unit, season and area, and either the assessment **point
+  estimates** (1 iteration, as EqSim) or **iterations from the assessment
+  uncertainty** (e.g. a4a MCMC, SS3 MVLN draws). Iterations are resampled to
+  the `it` OM iterations and the SR model is fitted to each (see
+  [Assessment iterations as input](#assessment-iterations-as-input));
 * complete (no `NA`), non-negative `stock.n`, `harvest`, `m`, `mat`,
   `stock.wt`, `catch.n`, `catch.wt`, `landings.n`, `landings.wt`,
   `discards.n`, `discards.wt`, `harvest.spwn`, `m.spwn` for **all** years.
@@ -214,6 +236,18 @@ refpts <- FLPar(Blim = 30828, Btrigger = 42838)
 save(run, refpts, file = "boot/initial/data/run.rda")
 ```
 
+**SS3 and time-varying M.** In `ss3om` up to version 0.5.7,
+`readFLSss3()` takes natural mortality from the biology of the final year
+(SS3's `endgrowth`), so M that varies between years (e.g. M blocks or
+predation M) is replaced by the final-year values for **all** years.
+`harvest` is derived from Z − M, so F is wrong too, and the resulting
+`FLStock` does not reproduce the SS3 SSB (found for Central Baltic herring
+by M. Cardinale). If your SS3 model has time-varying M, use an `ss3om`
+version with the fix (at the time of writing, the fork
+`Henning-Winker/ss3om`) or set `m(run)` and `harvest(run)` from the SS3
+report, and check `report/om_backcast.png`: with its own recruitment and
+Fbar, the `FLStock` should reproduce the assessment SSB.
+
 # Settings
 
 All in `config.R`, which can use `run` to derive defaults. They are checked
@@ -221,31 +255,34 @@ by `check_settings()` and `check_refpts()`.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `Blim`, `Btrigger` | **EDIT** | Biomass reference points, units of `ssb(run)` |
+| `Blim`, `Btrigger` | **EDIT** | Biomass reference points, units of `ssb(run)`. `Blim` can also be one value per iteration of `run` (or per OM iteration, length `it`), e.g. when derived from each assessment iteration |
 | `stkname` | `name(run)` | Stock name |
 | `iy` | last year of `run` | First (intermediate) year of projections |
 | `dl`, `ml`, `af` | 1, 1, 1 | Data lag, management lag, advice frequency. **Review for every stock**, see [Lags](#lags-describing-your-advice-cycle) |
 | `dy` | `iy - dl` | Last data year |
 | `fy` | `iy + 50` | Final projection year |
 | `pys` | last 6 years | Years over which risk and catch are evaluated |
-| `srmodels` | `"segreg"` | Any of `"segreg"`, `"bevholt"`, `"ricker"` |
+| `srmodels` | `"segreg"` | Any of `"segreg"`, `"bevholt"`, `"ricker"`; or `"segreg_blim"` alone (breakpoint fixed at Blim, slope estimated) |
 | `sr_years` | all years | SR pairs used to fit the SR model |
 | `spryrs` | all years | Years for SPR0 |
 | `sr_rho` | `NULL` | `NULL`: AR(1) with estimated ρ; `0`: no autocorrelation |
 | `conditioning_ny` | 5 | Recent years used for future biology and selectivity |
 | `conditioning_fun` | `"mean"` | `"mean"`, `"geomean"` or `"sample"` (resample years) |
-| `bcv_sa` | 0.5 | CV of the error on SSB in the shortcut assessment |
-| `fcv_sa`, `fphi_sa` | 0.5, 0 | CV and autocorrelation of the error on F |
+| `bcv_sa` | 0 | CV of the error on SSB in the shortcut assessment (EqSim default) |
+| `fcv_sa`, `fphi_sa` | 0.212, 0.423 | CV and autocorrelation of the error on F (EqSim defaults, WKMSYREF4) |
 | `recyrs_mp` | -2 | Years of recruitment for the forecast geometric mean |
 | `cores` | 60% of cores | Parallel workers |
 | `fg_mp` | 0–1.5 | F grid for Fmsy |
 | `it` | `max(25, 50 * cores)` | Iterations; **>= 500 for advice** |
 | `seed` | 987 | Random seed |
 
-> ⚠️ **Not yet tested:** only the defaults above have been run. Untested:
-> `srmodels` other than `"segreg"` (alone or several together); `sr_years`
-> shorter than all years; `sr_rho = 0`; `conditioning_fun = "geomean"` or
-> `"sample"`; `cores = 1`.
+> ⚠️ **Not yet tested:** only the defaults above have been run, plus quick
+> runs (10 iterations) of the example stock with `srmodels = "segreg_blim"`,
+> and with a 5-iteration `run`, per-iteration Blim and
+> `srmodels = c("segreg", "bevholt")`. Untested: `"bevholt"` or `"ricker"`
+> with a 1-iteration `run`; `sr_years` shorter than all years; `sr_rho = 0`;
+> `conditioning_fun = "geomean"` or `"sample"`; `cores = 1`; a real
+> multi-iteration assessment (e.g. a4a MCMC).
 
 ## Lags: describing your advice cycle
 
@@ -333,19 +370,24 @@ any `FAIL` stops `data.R`. Checks are of two kinds only:
 
 * **`FAIL`: preconditions.** Without them the code stops or returns wrong
   results without an error:
-  * **FLStock**: class; one iteration, unit, season and area; no `NA` or
+  * **FLStock**: class; one unit, season and area; no `NA` or
     negative values in any slot used; maturity and spawning fractions within
     [0, 1], with some mature ages; `harvest` units; fbar range; SSB and
     recruitment > 0.
   * **Settings**: all present; years, lags, SR models, `sr_rho`, conditioning
     options, CVs, F grid, iterations and cores within what the functions
     accept.
-  * **Reference points**: Blim and Btrigger are single positive numbers.
+  * **Reference points**: Btrigger is a single positive number; Blim is
+    positive, one value or one per iteration.
 * **`WARN`: ICES guidance and consistency.** The analysis runs but may not
-  follow ICES practice: `bcv_sa = 0` (no assessment error), fewer than 500
-  iterations, Blim not below Btrigger, Blim outside the observed SSB range
+  follow ICES practice: `bcv_sa = fcv_sa = 0` (no assessment/advice error),
+  fewer than 500 iterations, Blim not below Btrigger (in every iteration),
+  Blim outside the observed SSB range
   (often a units error), Blim/Btrigger different from the `refpts` stored with
   the input.
+
+The number of iterations in `run` is reported (`PASS`) but never fails:
+point estimates and assessment iterations are both accepted.
 
 Each check in `utilities_checks.R` is marked `[A]` (precondition) or `[B]`
 (guidance) with its reason. Please follow the same rule when adding checks.
@@ -354,7 +396,9 @@ Each check in `utilities_checks.R` is marked `[A]` (precondition) or `[B]`
 
 | File | Contents |
 |---|---|
-| `output/refpts.csv` | Blim, Btrigger, Fp05, P(SSB < Blim) at Fp05 with 2 × its Monte Carlo SE (`PBlim_at_Fp05_mc95`), P(SSB < Blim) at F = 0 (`PBlim_at_F0`), Fmsy (capped and uncapped), **Fmsy range** (`Fmsy_lower`, `Fmsy_upper`: F giving >= 95% of the maximum median catch, capped at Fp05), F05 without AR |
+| `output/refpts.csv` | Blim, Btrigger, Fp05, P(SSB < Blim) at Fp05 with 2 × its Monte Carlo SE (`PBlim_at_Fp05_mc95`), P(SSB < Blim) at F = 0 (`PBlim_at_F0`), Fmsy (capped and uncapped), **Fmsy range** (`Fmsy_lower`, `Fmsy_upper`: F giving >= 95% of the maximum median catch, capped at Fp05), F05 without AR, B0 and Blim/B0 (medians over iterations), number of input iterations, whether Blim varies by iteration (`Blim` is then the median) |
+| `output/refpts_ices.csv` | Blim, Btrigger, Fp05, Fmsy, Fmsy range and B0, unrounded and with ICES rounding (`icesAdvice::icesRound()`) |
+| `output/backcast.csv` | Backcast of the input `FLStock` over its last 20 years, with its own recruitment and either its catch or its Fbar: SSB and Fbar as ratios to the assessment (1 = identical) |
 | `output/settings.csv` | Every setting in `config.R` used in the run; long vectors as `min-max (n=..)` |
 | `output/fgrid.csv` | By F target: 5%, 50% and 95% quantiles of catch, SSB and realised F (pooled over iterations and `pys`), and mean P(SSB < Blim) |
 | `output/projection_checks.csv` | PASS/WARN of the projection checks below |
@@ -364,6 +408,8 @@ Each check in `utilities_checks.R` is marked `[A]` (precondition) or `[B]`
 | `report/sr_bootstrap.png` | Observed SR pairs with the bootstrapped fits, coloured by model, with the share of iterations choosing each model |
 | `report/tune_*.png` | Trajectories and trade-offs at Fp05 |
 | `report/om_*.png`, `ssb_fp05.png` | Figures of the projection checks |
+| `report/om_biology_*.png` | OM weights (stock, catch), maturity, M and selectivity by age: last 20 years and the future set by `conditioning_ny`/`conditioning_fun`, median, 50% and 90% intervals over iterations and 5 example iterations |
+| `report/om_backcast.png` | The backcast above. The Fbar backcast tests that numbers, F and M in `run` are consistent (e.g. catches the `ss3om` M problem in [Getting run](#getting-run-from-your-assessment)); the catch backcast also needs the assessment to fit the catch closely, which state-space models such as SAM do not, so drift there is expected. Report only, no check |
 | `report/report_fsquared.md` | The tables above and the main figures in one file |
 
 > ⚠️ **Not yet tested:** these figures and the Fmsy range have only been
@@ -392,6 +438,7 @@ precisely enough. Each check targets one of them:
 | **Tuning converged** | Numerical: the bisection found an F whose P(SSB < Blim) is 5% *in these iterations*. | \|P − 0.05\| <= `tune_tol` (0.005) |
 | **Monte Carlo error** of P(SSB < Blim) at Fp05 | Sampling: the iterations are a sample of the OM, and P has an error that tuning cannot remove. The message gives the iterations needed. | 2 × SE <= 2 × `tune_tol` (0.01) |
 | **Grid edges** | Fmsy at either end of `fg_mp` may be an artefact of the grid. | Fmsy not at an end of `fg_mp`; Fp05 <= max(`fg_mp`) |
+| **Blim / B0** | **ICES guidance** (WKNEWREF 2024, revised guidelines): if Blim is below 15% of B0, the derivation of Blim should be critically reviewed. B0 is the mean SSB over `pys` at F = 0. | median Blim/B0 >= 0.15 |
 
 `output/refpts.csv` reports the risk at F = 0 (`PBlim_at_F0`) and 2 × SE
 (`PBlim_at_Fp05_mc95`) with the reference points.
@@ -414,8 +461,8 @@ precisely enough. Each check targets one of them:
   that, so that numerical error stays below sampling error. Depending on how
   correlated the `pys` years are, this needs roughly 300 to 1900 iterations,
   possibly more than the 500 recommended.
-* **All thresholds are provisional** (0.01, ±20%, 2% per year, 0.01). None
-  comes from ICES guidance. The checks give no measure of the uncertainty of
+* **All thresholds are provisional** (0.01, ±20%, 2% per year, 0.01), except
+  Blim/B0 >= 0.15, which is ICES guidance. The checks give no measure of the uncertainty of
   Fp05 itself, only of P(SSB < Blim) at Fp05.
 
 All of these checks ran in the quick test, but only the Monte Carlo error
@@ -437,7 +484,8 @@ checks in a real run.
 | `report.R` → `report_fsquared.R` | report | Figures |
 | `utilities_checks.R` | | Input and settings checks |
 | `utilities_software.R` | | Package loading and version checks |
-| `utilities_fsquared.R` | | ICES performance statistics (`icestats`) |
+| `utilities_fsquared.R` | | ICES performance statistics (`icestats`); OM iterations, SR fits (`fit_sr_om()`), backcast (`backcast_run()`) |
+| `OPEN_ISSUES.md` | | Methods and choices still to be agreed or tested |
 | `tests/` | | Unit tests (`Rscript tests/run_tests.R`) |
 
 # Technical notes
@@ -446,8 +494,9 @@ checks in a real run.
 
 This argument switches the log-normal bias correction (subtracting
 $0.5\sigma^2$ from the log mean) on or off. The SR parameters from
-`bootstrapSR()` are **not** estimated with that correction, so the template
-uses `rlnormar1(bias.correct = FALSE)`. Older `FLCore` versions defaulted to
+`bootstrapSR()` (and from `fmle()` or `"segreg_blim"`, used with assessment
+iterations or a fixed breakpoint) are **not** estimated with that correction,
+so the template uses `rlnormar1(bias.correct = FALSE)`. Older `FLCore` versions defaulted to
 `TRUE`, so always set it explicitly.
 
 `srrTMB()`, called by `bootstrapSR()`, also has a `bias.correct` argument,
@@ -474,14 +523,90 @@ bcv_sa <- (log(tab[nrow(tab), "High"]) - log(tab[nrow(tab), "Low"])) /
 # a4a: from simulations of the fit
 sims <- stk + simulate(fit, 500)
 bcv_sa <- c(sqrt(iterVars(log(ssb(sims)[, ac(dy)]))))
+
+# SS3: CV of SSB and F in the last data year from the derived quantities
+# (r4ss::SS_output() or ss3om::readOutputss3()), as in the Central Baltic
+# herring example (M. Cardinale)
+out <- ss3om::readOutputss3("path/to/ss3/run")
+dq <- out$derived_quants
+bcv_sa <- with(dq, StdDev / Value)[dq$Label == paste0("SSB_", dy)]
+fcv_sa <- with(dq, StdDev / Value)[dq$Label == paste0("F_", dy)]
 ```
 
-> ⚠️ **Not yet tested:** neither snippet has been run on a real SAM or a4a
-> fit.
+> ⚠️ **Not yet tested:** none of these snippets has been run on a real SAM,
+> a4a or SS3 fit.
 
-A consistent retrospective pattern (Mohn's ρ) indicates bias that the shortcut
-does not represent; consider it in sensitivity runs. For the error on F, the
-ICES EqSim defaults are `fcv_sa = 0.212` and `fphi_sa = 0.423`.
+If `run` holds assessment iterations, the spread of SSB between them is
+already assessment uncertainty in the OM; adding `bcv_sa` on top counts part
+of it twice. A consistent retrospective pattern (Mohn's ρ) indicates bias that
+the shortcut does not represent; consider it in sensitivity runs.
+
+## Assessment iterations as input
+
+If `run` has several iterations (e.g. a4a MCMC, SS3 MVLN draws via
+`ss3diags2::ss3mvln()`), `model_fsquared.R`
+
+* resamples them to the `it` OM iterations (without replacement if there are
+  at least `it`, otherwise with replacement; the index is saved as `idx`);
+* fits each SR model in `srmodels` with `fmle()` to the SR pairs of each
+  assessment iteration and keeps the one with the largest likelihood, as in
+  the megrim example (D. Garcia, M. Altuna); σR and ρ come from the residuals
+  of that fit. `bootstrapSR()` is not used, because the iterations already
+  carry the uncertainty about the SR pairs;
+* uses Blim per iteration if `Blim` in `config.R` has one value per iteration
+  of `run` (e.g. a breakpoint or empirical Blim computed for each MCMC draw).
+
+The F search starts from the first iteration. Reference points are single
+values over all iterations, as for point estimates.
+
+## Stock-recruitment from the assessment model
+
+When the assessment estimates the SR relationship internally, the OM can use
+those parameters instead of fitting new ones. Replace the `fit_sr_om()` call
+in `model_fsquared.R` with an `FLPar` of the same form: one column per OM
+iteration with `a`, `b`, `m` (1 Beverton–Holt, 2 Ricker, 3 segmented
+regression, as in `FLCore::mixed()`), `sigmaR` and `rho`.
+
+```{r srassessment, eval=FALSE}
+mkpars <- function(a, b, m, sigmaR, rho) FLPar(array(rbind(a, b, m, sigmaR,
+  rho), dim = c(5, length(a)), dimnames = list(params = c("a", "b", "m",
+  "sigmaR", "rho"), iter = seq_along(a))))
+
+# a4a fit with an internal Beverton-Holt SR model ('fits', with iterations),
+# as in the megrim example
+srs <- lapply(idx, function(i) as(iter(fits, i), "FLSR"))
+res <- lapply(srs, function(s) c(residuals(s)))
+srpars <- mkpars(sapply(srs, function(s) c(params(s)["a"])),
+  sapply(srs, function(s) c(params(s)["b"])), 1,
+  sapply(res, function(r) sqrt(mean(r^2, na.rm = TRUE))),
+  sapply(res, function(r) acf(r, lag.max = 1, plot = FALSE,
+    na.action = na.pass)$acf[2]))
+
+# SS3 Beverton-Holt: steepness and R0 fixed at the SS3 values, SPR0 from the
+# SS3 unfished SSB and recruitment (B0/R0), as in the Central Baltic herring
+# example. mean(spr0y(run)) differs when weights or M vary over time
+dq <- out$derived_quants
+spr0 <- dq$Value[dq$Label == "SSB_unfished"] / dq$Value[dq$Label == "Recr_unfished"]
+sr <- ss3om::readFLSRss3("path/to/ss3/run")
+bh <- srrTMB(as.FLSR(run, model = bevholtSV), spr0 = spr0,
+  s = c(params(sr)["s"]), s.est = FALSE, r0 = c(c(params(sr)["R0"]), 1e-6))
+srpars <- mkpars(rep(c(params(bh)["a"]), it), rep(c(params(bh)["b"]), it), 1,
+  sigmaR = out$sigma_R_in, rho = 0)  # rho: e.g. from the main-period devs
+```
+
+> ⚠️ **Not yet tested:** neither snippet has been run in the template.
+
+## Sensitivity: stochastic biology (not part of the template)
+
+`conditioning_fun = "sample"` resamples whole recent years of weights,
+maturity, M and selectivity (as EqSim). M. Cardinale (SLU) proposed a
+parametric alternative for Central Baltic herring: log weight- and M-at-age
+detrended, with age-specific AR(1) and correlated innovations across ages,
+centred on a recent mean (`CBH_stochastic_biology_fast.R`). It is under
+review for a future option (see [OPEN_ISSUES.md](OPEN_ISSUES.md)); for now it
+can be used as a sensitivity run by overwriting the future years of
+`stock.wt`, `catch.wt` and `m` in `stock(om)` after `fwdWindow()` in
+`model_fsquared.R`. Compare Fp05 and Fmsy with the default run.
 
 # Troubleshooting
 
