@@ -35,6 +35,9 @@ load("output/fsquared_output.rda")
 
 theme_set(theme_bw())
 
+# Blim for lines in figures: median over iterations if it varies
+Blim <- median(Blim_it)
+
 save_plot <- function(p, name, width = 8, height = 6) {
   taf.png(name, width = width * 200, height = height * 200, res = 200)
   print(p)
@@ -68,6 +71,51 @@ save_plot(ggplot(data.frame(rec = om_checks$rec$projected), aes(log(rec))) +
   labs(x = "log(recruitment)", title = "Projected recruitment at historical SSB",
     subtitle = "Dashed: median historical recruitment"), "om_recruitment")
 
+# Future biology and selectivity in the OM, as set by fwdWindow()
+# (conditioning_ny, conditioning_fun): median, 50% and 90% intervals over
+# iterations and 5 example iterations, with the last 20 historical years
+bio_years <- ac(seq(max(dims(om)$minyear, dy - 20), fy))
+bio_slots <- list(stock.wt = stock.wt(stock(om)), catch.wt = catch.wt(stock(om)),
+  mat = mat(stock(om)), m = m(stock(om)),
+  selectivity = harvest(stock(om)) %/% apply(harvest(stock(om)), 2:6, max))
+bio_q <- rbindlist(lapply(names(bio_slots), function(s) {
+  x <- bio_slots[[s]][, bio_years]
+  q <- as.data.table(as.data.frame(quantile(x, c(0.05, 0.25, 0.5, 0.75, 0.95),
+    na.rm = TRUE)))
+  dcast(q, age + year ~ iter, value.var = "data")[, slot := s]
+}))
+setnames(bio_q, c("5%", "25%", "50%", "75%", "95%"),
+  c("q05", "q25", "q50", "q75", "q95"))
+bio_ex <- rbindlist(lapply(names(bio_slots), function(s)
+  as.data.table(as.data.frame(iter(bio_slots[[s]][, bio_years],
+    seq_len(min(5, it)))))[, slot := s]))
+
+for (s in names(bio_slots))
+  save_plot(ggplot(bio_q[slot == s], aes(year)) +
+    geom_ribbon(aes(ymin = q05, ymax = q95), fill = "steelblue", alpha = 0.2) +
+    geom_ribbon(aes(ymin = q25, ymax = q75), fill = "steelblue", alpha = 0.3) +
+    geom_line(data = bio_ex[slot == s], aes(y = data, group = iter),
+      colour = "grey40", linewidth = 0.2) +
+    geom_line(aes(y = q50), colour = "steelblue4") +
+    geom_vline(xintercept = iy, linetype = 2) +
+    facet_wrap(~age, scales = "free_y") +
+    labs(x = "", y = s, title = paste0("OM ", s, " by age"),
+      subtitle = paste0("Future from the last ", conditioning_ny,
+        " years, '", conditioning_fun, "'. Median, 50% and 90% intervals ",
+        "over iterations; grey: 5 iterations; dashed: iy")),
+    paste0("om_biology_", s), width = 10, height = 7)
+
+# Backcast of the input FLStock: SSB and Fbar ratios to the assessment
+if (nrow(backcast) > 0)
+  save_plot(ggplot(melt(as.data.table(backcast), id.vars = c("year",
+    "target"), variable.name = "quantity"), aes(year, value,
+    colour = target)) + geom_hline(yintercept = 1, linetype = 2) +
+    geom_line() + facet_wrap(~quantity, ncol = 1, scales = "free_y") +
+    labs(x = "", y = "Backcast / assessment", colour = "Projected with",
+      title = "Backcast of the input FLStock",
+      subtitle = paste("Its own recruitment and catch (or Fbar) should",
+        "reproduce SSB and Fbar (1 = identical)")), "om_backcast")
+
 # -- F GRID AND REFERENCE POINTS
 
 save_plot(ggplot(fgrid_table, aes(F, PBlim)) + geom_point() + geom_line() +
@@ -87,10 +135,14 @@ fgrid_long <- rbindlist(Map(function(v, lab) data.table(F = fgrid_table$F,
   c("catch", "ssb", "freal"), c("Catch", "SSB", "Realised F")))
 fgrid_long[, panel := factor(panel, levels = c("Catch", "SSB", "Realised F"))]
 
-frefs <- list(geom_vline(xintercept = Fmsy, colour = "blue"),
+# Fmsy as a wide pale line under a thin dashed Fp05, so both stay visible
+# when Fmsy is capped at Fp05 and the two coincide
+frefs <- list(geom_vline(xintercept = Fmsy, colour = "blue", linewidth = 2,
+    alpha = 0.4),
   geom_vline(xintercept = Fp05, colour = "red", linetype = 2))
 fsub <- paste0("Median and 5-95% interval over iterations and years ",
-  min(pys), "-", max(pys), ".\nBlue: Fmsy = ", round(Fmsy, 3),
+  min(pys), "-", max(pys), ".\nWide blue: Fmsy = ", round(Fmsy, 3),
+  if (refpts_table$Fmsy_capped_by_Fp05) " (capped at Fp05)",
   "; red dashed: Fp05 = ", round(Fp05, 3))
 
 plot_fgrid <- function(d, ylab, title, extra = NULL)
@@ -122,8 +174,8 @@ save_plot(plot_fgrid(fgrid_long, "", "Long-term performance by F target") +
 
 # Stock-recruitment: observed pairs and bootstrapped fits by model, with the
 # proportion of iterations selecting each model (EqSim eqsr_plot)
-srobs <- data.frame(ssb = c(ssb(run)[, ac(sr_years)]),
-  rec = c(rec(run)[, ac(sr_years)]), year = sr_years)
+srobs <- data.frame(ssb = c(iterMedians(ssb(run)[, ac(sr_years)])),
+  rec = c(iterMedians(rec(run)[, ac(sr_years)])), year = sr_years)
 srpar <- data.frame(a = c(srpars["a", ]), b = c(srpars["b", ]),
   m = c(srpars["m", ]))
 srfit <- sr_curves(srpar, seq(0, max(srobs$ssb) * 1.1, length = 100))
@@ -159,14 +211,17 @@ save_plot(plotTOs(performance(tune), x = "C",
 # -- SUMMARY: tables and main figures in one markdown file
 
 md <- c(paste0("# Fsquared reference points: ", stkname), "",
-  "## Reference points", "", md_table(data.frame(quantity = names(refpts_table),
+  "## Reference points (ICES rounding)", "", md_table(refpts_ices), "",
+  "## Reference points and diagnostics", "",
+  md_table(data.frame(quantity = names(refpts_table),
     value = vapply(refpts_table, as.character, ""))), "",
   "## Simulation settings", "", md_table(settings), "",
   "## Projection checks", "", md_table(projection_checks), "",
   "## Figures", "",
   paste0("![](", c("fgrid_summary", "fgrid_pblim", "sr_bootstrap",
-    "tune_trajectories", "om_f0_pblim", "ssb_fp05", "om_recruitment"),
-    ".png)"), "",
+    "tune_trajectories", "om_f0_pblim", "ssb_fp05", "om_recruitment",
+    if (nrow(backcast) > 0) "om_backcast", paste0("om_biology_",
+      names(bio_slots))), ".png)"), "",
   "## Long-term performance by F target", "",
   md_table(fgrid_table))
 writeLines(md, "report/report_fsquared.md")
