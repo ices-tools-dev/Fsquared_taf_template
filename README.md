@@ -114,13 +114,14 @@ using the reference points.
   resampled.
 - **Management procedure (MP)**, the ICES advice cycle:
   - *Estimation* (`shortcut.sa`): the “assessment” is the OM SSB with
-    log-normal error of CV `bcv_sa`; there is no observation error
-    model.
+    log-normal error of CV `bcv_sa` (default 0, as EqSim); there is no
+    observation error model.
   - *HCR* (`hockeystick.hcr`): ICES advice rule, F target reduced
     linearly below Btrigger.
   - *Implementation* (`tac.is`): short-term forecast to the advice year,
     with geometric-mean recruitment (`recyrs_mp`) and error on F
-    (`fcv_sa`, `fphi_sa`), giving a TAC that is applied to the OM.
+    (`fcv_sa`, `fphi_sa`; default the EqSim values 0.212 and 0.423),
+    giving a TAC that is applied to the OM.
 - Lags: data lag `dl`, management lag `ml`, advice every `af` years.
 - Risk and catch are averaged over the performance years `pys` at the
   end of the projection, taken to represent the long term.
@@ -236,8 +237,8 @@ checked by `check_settings()` and `check_refpts()`.
 | `sr_rho` | `NULL` | `NULL`: AR(1) with estimated ρ; `0`: no autocorrelation |
 | `conditioning_ny` | 5 | Recent years used for future biology and selectivity |
 | `conditioning_fun` | `"mean"` | `"mean"`, `"geomean"` or `"sample"` (resample years) |
-| `bcv_sa` | 0.5 | CV of the error on SSB in the shortcut assessment |
-| `fcv_sa`, `fphi_sa` | 0.5, 0 | CV and autocorrelation of the error on F |
+| `bcv_sa` | 0 | CV of the error on SSB in the shortcut assessment (EqSim default) |
+| `fcv_sa`, `fphi_sa` | 0.212, 0.423 | CV and autocorrelation of the error on F (EqSim defaults, WKMSYREF4) |
 | `recyrs_mp` | -2 | Years of recruitment for the forecast geometric mean |
 | `cores` | 60% of cores | Parallel workers |
 | `fg_mp` | 0–1.5 | F grid for Fmsy |
@@ -344,10 +345,13 @@ Written to `data/input_checks.csv`. Each check is `PASS`, `WARN` or
     the functions accept.
   - **Reference points**: Blim and Btrigger are single positive numbers.
 - **`WARN`: ICES guidance and consistency.** The analysis runs but may
-  not follow ICES practice: `bcv_sa = 0` (no assessment error), fewer
-  than 500 iterations, Blim not below Btrigger, Blim outside the
-  observed SSB range (often a units error), Blim/Btrigger different from
-  the `refpts` stored with the input.
+  not follow ICES practice: `bcv_sa = fcv_sa = 0` (no assessment/advice
+  error), fewer than 500 iterations, Blim not below Btrigger (in every
+  iteration), Blim outside the observed SSB range (often a units error),
+  Blim/Btrigger different from the `refpts` stored with the input.
+
+The number of iterations in `run` is reported (`PASS`) but never fails:
+point estimates and assessment iterations are both accepted.
 
 Each check in `utilities_checks.R` is marked `[A]` (precondition) or
 `[B]` (guidance) with its reason. Please follow the same rule when
@@ -460,10 +464,16 @@ argument, but it is **not** the log-normal correction: it corrects for a
 uniform logistic prior on Blim/B0 and only applies to `segreg`.
 Whichever value you use there, keep `rlnormar1(bias.correct = FALSE)`.
 
-## Setting the shortcut assessment error (SUGGESTED - NOT STANDARD)
+## Setting the shortcut assessment error
 
-`bcv_sa` should reflect the uncertainty of SSB in the last data year of
-your assessment:
+The defaults are the ICES EqSim values agreed at WKMSYREF4 (ICES 2016):
+error on F with `fcv_sa = 0.212` and `fphi_sa = 0.423`, and no separate
+error on SSB (`bcv_sa = 0`). WKNEWREF 2024 notes that, because the
+template does a short-term forecast in every simulated year, it is
+enough to characterise the uncertainty of the assessment. Stock-specific
+values can replace the defaults (SUGGESTED - NOT STANDARD); `bcv_sa`
+should then reflect the uncertainty of SSB in the last data year of your
+assessment:
 
 ``` r
 # SAM: 95% CI of SSB -> SD of log(SSB)

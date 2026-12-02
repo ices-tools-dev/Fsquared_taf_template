@@ -195,10 +195,12 @@ check_settings <- function(s, run) {
     abs(s$fphi_sa) < 1, msg_ok = paste0("SSB cv=", s$bcv_sa, ", F cv=",
       s$fcv_sa, ", F phi=", s$fphi_sa),
     msg_bad = "bcv_sa and fcv_sa must be >= 0 and |fphi_sa| < 1")
-  # [B] ICES guidelines (and EqSim) include assessment error
-  out$cv0 <- .chk("settings.cvs.zero", s$bcv_sa > 0, fail = "WARN",
-    msg_ok = "", msg_bad = paste0("bcv_sa = 0: no assessment error, Fp05 will ",
-      "be optimistic. Derive it from the assessment uncertainty."))
+  # [B] ICES guidelines (and EqSim) include assessment/advice error. EqSim
+  # defaults put it all on F (Fcv = 0.212, SSBcv = 0), so only both = 0 warns
+  out$cv0 <- .chk("settings.cvs.zero", s$bcv_sa > 0 || s$fcv_sa > 0,
+    fail = "WARN", msg_ok = "", msg_bad = paste0("bcv_sa = fcv_sa = 0: no ",
+      "assessment/advice error, Fp05 will be optimistic. Use the EqSim ",
+      "defaults or values derived from the assessment."))
   out$rmp <- .chk("settings.recyrs_mp", is.numeric(s$recyrs_mp) &&
     all(s$recyrs_mp == round(s$recyrs_mp)), msg_ok = paste(s$recyrs_mp,
       collapse = ", "), msg_bad = "recyrs_mp must be integer(s)")

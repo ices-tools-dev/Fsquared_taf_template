@@ -113,12 +113,14 @@ the reference points.
   selectivity from the last `conditioning_ny` years, averaged or resampled.
 * **Management procedure (MP)**, the ICES advice cycle:
   * *Estimation* (`shortcut.sa`): the "assessment" is the OM SSB with
-    log-normal error of CV `bcv_sa`; there is no observation error model.
+    log-normal error of CV `bcv_sa` (default 0, as EqSim); there is no
+    observation error model.
   * *HCR* (`hockeystick.hcr`): ICES advice rule, F target reduced linearly
     below Btrigger.
   * *Implementation* (`tac.is`): short-term forecast to the advice year, with
     geometric-mean recruitment (`recyrs_mp`) and error on F (`fcv_sa`,
-    `fphi_sa`), giving a TAC that is applied to the OM.
+    `fphi_sa`; default the EqSim values 0.212 and 0.423), giving a TAC that
+    is applied to the OM.
 * Lags: data lag `dl`, management lag `ml`, advice every `af` years.
 * Risk and catch are averaged over the performance years `pys` at the end of
   the projection, taken to represent the long term.
@@ -453,10 +455,15 @@ but it is **not** the log-normal correction: it corrects for a uniform
 logistic prior on Blim/B0 and only applies to `segreg`. Whichever value you
 use there, keep `rlnormar1(bias.correct = FALSE)`.
 
-## Setting the shortcut assessment error (SUGGESTED - NOT STANDARD)
+## Setting the shortcut assessment error
 
-`bcv_sa` should reflect the uncertainty of SSB in the last data year of your
-assessment:
+The defaults are the ICES EqSim values agreed at WKMSYREF4 (ICES 2016):
+error on F with `fcv_sa = 0.212` and `fphi_sa = 0.423`, and no separate
+error on SSB (`bcv_sa = 0`). WKNEWREF 2024 notes that, because the template
+does a short-term forecast in every simulated year, it is enough to
+characterise the uncertainty of the assessment. Stock-specific values can
+replace the defaults (SUGGESTED - NOT STANDARD); `bcv_sa` should then reflect
+the uncertainty of SSB in the last data year of your assessment:
 
 ```{r sacv, eval=FALSE}
 # SAM: 95% CI of SSB -> SD of log(SSB)
