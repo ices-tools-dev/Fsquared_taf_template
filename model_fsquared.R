@@ -53,8 +53,12 @@ refpts <- if (length(unique(Blim_it)) == 1)
   FLPar(array(rbind(Blim_it, Btrigger), dim = c(2, it), dimnames = list(
     params = c("Blim", "Btrigger"), iter = seq_len(it))))
 
-# PARALLEL setup via doFuture
-if(os.linux()) {
+# PARALLEL setup via doFuture: forked workers where supported (Linux, macOS
+# outside RStudio), background R sessions otherwise (Windows); no workers
+# with 1 core
+if (cores == 1) {
+  plan(sequential)
+} else if (parallelly::supportsMulticore()) {
   plan(multicore, workers=cores)
 } else {
   plan(multisession, workers=cores)
