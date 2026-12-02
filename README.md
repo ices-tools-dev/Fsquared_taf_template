@@ -101,7 +101,7 @@ using the reference points.
 | Reference point | How F² computes it |
 |----|----|
 | **Fp05** | F target of the ICES advice rule (hockey stick with MSY Btrigger) for which the mean probability of SSB \< Blim over the performance years `pys` is 5%. Found by bisection (`tunebisect()`). |
-| **Fmsy** | F giving the maximum median long-term catch at constant F (no Btrigger), from a grid of F values (`fg_mp`), **capped at Fp05** as in the ICES guidelines. ⚠️ The capping has not yet been triggered in a test run (Fmsy \< Fp05 in the example). |
+| **Fmsy** | F giving the maximum median long-term catch at constant F (no Btrigger), from a grid of F values (`fg_mp`), **capped at Fp05** as in the ICES guidelines. |
 | F05 without AR | F giving 5% risk at constant F; reported for reference and used to start the Fp05 search. |
 
 ## Simulation set-up
