@@ -20,7 +20,7 @@
 fsq_settings <- c("stkname", "Blim", "Btrigger", "iy", "dl", "ml", "af", "dy",
   "fy", "pys", "srmodels", "sr_years", "spryrs", "sr_rho", "conditioning_ny",
   "conditioning_fun", "bcv_sa", "fcv_sa", "fphi_sa", "recyrs_mp", "cores",
-  "fg_mp", "it", "seed", "mc_halfwidth")
+  "fg_mp", "fg_refine", "fp05_search", "it", "seed", "mc_halfwidth")
 
 # SR models supported: FLSRTMB::bootstrapSR() or fmle() models, and
 # segmented regression with the breakpoint fixed at Blim (fit_sr_blim())
@@ -214,6 +214,12 @@ check_settings <- function(s, run) {
     length(s$fg_mp) >= 2 && all(s$fg_mp >= 0),
     msg_ok = paste0(length(s$fg_mp), " F values, ", min(s$fg_mp), "-",
       max(s$fg_mp)), msg_bad = "fg_mp must be >= 2 non-negative F values")
+  out$refine <- .chk("settings.fg_refine", isint(s$fg_refine, 0),
+    msg_ok = paste(s$fg_refine, "extra F values"),
+    msg_bad = "fg_refine must be a single integer >= 0")
+  out$search <- .chk("settings.fp05_search", length(s$fp05_search) == 1 &&
+    s$fp05_search %in% c("bisect", "interp"), msg_ok = s$fp05_search,
+    msg_bad = "fp05_search must be \"bisect\" or \"interp\"")
   # [A] the grid must reach Fmsy and Fp05. Fmax from yield per recruit (no SR
   # needed) is a rough upper guide to Fmsy; a grid ending below 2 x Fmax, e.g.
   # for a stock that has only been lightly fished, may miss them

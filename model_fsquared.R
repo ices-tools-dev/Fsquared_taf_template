@@ -19,9 +19,12 @@
 # After:  model/fsquared.rda
 #   - om:      operating model, FLom
 #   - srpars:  SR parameters per iteration (a, b, m, sigmaR, rho), FLPar
-#   - fgrid:   constant-F runs over fg_mp, FLmses (for Fmsy)
+#   - fgrid:   constant-F runs over fg_mp (+ fg_refine values), FLmses
 #   - tune0:   F giving P(SB<Blim) = 5% without Btrigger, FLmse
+#              (fp05_search = "bisect"; NULL with "interp")
+#   - F05_noAR: F giving P(SB<Blim) = 5% without Btrigger
 #   - tune:    F giving P(SB<Blim) = 5% with Btrigger (Fp05), FLmse
+#   - tune_trace: F and P(SB<Blim) at each step of the "interp" search
 #   - om_checks: OM diagnostics (F=0 risk by year, recruitment, B0,
 #                backcast of the input)
 #   - PBlim_F0:  P(SB<Blim) at F=0, mean over pys
@@ -177,51 +180,100 @@ arule <- mpCtrl(
 # Run simulations
 #===============================================================================
 
-# RUN over Ftarget grid, constant F (no Btrigger): used for Fmsy
-fgrid <- mps(om, ctrl=arule, args=mseargs, hcr=list(target=fg_mp),
-  names=paste0("F", fg_mp))
+# RUN over Ftarget grid, constant F (no Btrigger): used for Fmsy, and with
+# fp05_search = "interp" also for F05_noAR
+run_fgrid <- function(fs) mps(om, ctrl=arule, args=mseargs,
+  hcr=list(target=fs), names=paste0("F", fs))
 
 # COMPUTE performance over pys: catch for Fmsy, P(SB<Blim) for Flim/Fp05
-performance(fgrid) <- performance(fgrid,
-  statistics=icestats[c("C", "SB", "F", "PBlim")], years=pys, type="arule")
+perf_fgrid <- function(g) {
+  performance(g) <- performance(g,
+    statistics=icestats[c("C", "SB", "F", "PBlim")], years=pys, type="arule")
+  g
+}
+
+fgrid <- perf_fgrid(run_fgrid(fg_mp))
+
+# REFINE: second pass with fg_refine extra F values near the maximum median
+# catch and where P(SB<Blim) first reaches 5% (none if fg_refine = 0)
+fg_extra <- fsq_refine_grid(fgrid_pblim(performance(fgrid)), n=fg_refine)
+if (length(fg_extra) > 0) {
+  fgrid2 <- run_fgrid(fg_extra)
+  fgrid <- perf_fgrid(FLmses(setNames(c(fgrid@.Data, fgrid2@.Data),
+    c(names(fgrid), names(fgrid2)))))
+  rm(fgrid2)
+}
 
 # TOLERANCE of the Fp05 search: tuning stops when P(SB<Blim) over pys is
 # within 0.05 +- tune_tol in these iterations (numerical error). Keep it below
 # the sampling error, mc_halfwidth in config.R. Provisional value
 tune_tol <- 0.005
 
-# GET Ftarget search start from FMSY(run, segreg), on the first iteration
-rps <- brp(FLBRP(iter(run, 1), sr=fmle(as.FLSR(iter(run, 1),
-  model="segreg"), control=list(trace=0))))
+# FIND F05_noAR, the F giving P(B < Blim) = 5% WITHOUT Btrigger, which
+# starts the Fp05 search, and then Fp05, the Ftarget giving mean
+# P(B < Blim) = 5% WITH Btrigger. Btrigger can only lower F, so Fp05 is at
+# least F05_noAR: search from there to twice that value
+if (fp05_search == "bisect") {
 
-# FIND F giving P(B < Blim) = 5% WITHOUT Btrigger; starting point for Fp05
-tune0 <- tunebisect(om, control=arule, args=mseargs,
-  tune=list(target=round(mean(fmsy(rps)), 3) * c(0.50, 1.50)),
-  statistic=icestats["PBlim"], prob=0.05, tol=tune_tol, years=pys)
+  # "bisect": both found with mse::tunebisect(), one run per step
 
-# tunebisect() only warns and returns the two end runs (an FLmses) if the
-# 5% risk is not reached within the range: stop here with a clear message
-check_tuning <- function(x, range, what) {
-  if (is(x, "FLmses"))
-    stop(what, " lies outside the tuning range (", paste(round(range, 3),
-      collapse = " - "), "). Widen the range in model_fsquared.R.",
-      call. = FALSE)
-  invisible(x)
+  # GET Ftarget search start from FMSY(run, segreg), on the first iteration
+  rps <- brp(FLBRP(iter(run, 1), sr=fmle(as.FLSR(iter(run, 1),
+    model="segreg"), control=list(trace=0))))
+
+  tune0 <- tunebisect(om, control=arule, args=mseargs,
+    tune=list(target=round(mean(fmsy(rps)), 3) * c(0.50, 1.50)),
+    statistic=icestats["PBlim"], prob=0.05, tol=tune_tol, years=pys)
+
+  # tunebisect() only warns and returns the two end runs (an FLmses) if the
+  # 5% risk is not reached within the range: stop here with a clear message
+  check_tuning <- function(x, range, what) {
+    if (is(x, "FLmses"))
+      stop(what, " lies outside the tuning range (", paste(round(range, 3),
+        collapse = " - "), "). Widen the range in model_fsquared.R.",
+        call. = FALSE)
+    invisible(x)
+  }
+  check_tuning(tune0, round(mean(fmsy(rps)), 3) * c(0.50, 1.50),
+    "F with 5% risk without Btrigger")
+  F05_noAR <- args(control(tune0, "hcr"))$target
+
+  # SET Btrigger
+  args(arule$hcr)$trigger <- Btrigger
+
+  tune_range <- F05_noAR * c(1, 2)
+  tune <- tunebisect(om, control=arule, args=mseargs,
+    tune=list(target=tune_range),
+    statistic=icestats["PBlim"], prob=0.05, tol=tune_tol, years=pys)
+  check_tuning(tune, tune_range, "Fp05")
+  tune_trace <- NULL
+
+} else {
+
+  # "interp": F05_noAR interpolated where the grid's P(B < Blim) crosses
+  # 5%; Fp05 by interpolating between runs (regula falsi on the logit
+  # scale, bisection fallback), see fsq_solve()
+  tune0 <- NULL
+  fgrid_risk <- fgrid_pblim(performance(fgrid))
+  F05_noAR <- fsq_cross(fgrid_risk$F, fgrid_risk$PBlim, target=0.05)
+  if (is.na(F05_noAR))
+    stop("P(SB<Blim) does not cross 5% inside the F grid (",
+      paste(round(range(fgrid_risk$F), 3), collapse=" - "), "): extend ",
+      "fg_mp in config.R.", call.=FALSE)
+
+  # SET Btrigger
+  args(arule$hcr)$trigger <- Btrigger
+
+  # Lower end: the largest grid F below F05_noAR, whose risk is < 5% also
+  # with Btrigger
+  tune_range <- c(max(fgrid_risk[F < F05_noAR & PBlim < 0.05, F]),
+    round(2 * F05_noAR, 4))
+  tuning <- fsq_tune(om, control=arule, args=mseargs, range=tune_range,
+    years=pys, prob=0.05, tol=tune_tol, maxit=12)
+  tune <- tuning$run
+  tune_trace <- tuning$trace
+  print(tune_trace)
 }
-check_tuning(tune0, round(mean(fmsy(rps)), 3) * c(0.50, 1.50),
-  "F with 5% risk without Btrigger")
-
-# SET Btrigger
-args(arule$hcr)$trigger <- Btrigger
-
-# FIND Fp05: Ftarget that gives mean P(B < Blim) = 5% WITH Btrigger.
-# Btrigger can only lower F, so Fp05 is at least the F found above: search
-# from there to twice that value
-tune_range <- args(control(tune0)$hcr)$target * c(1, 2)
-tune <- tunebisect(om, control=arule, args=mseargs,
-  tune=list(target=tune_range),
-  statistic=icestats["PBlim"], prob=0.05, tol=tune_tol, years=pys)
-check_tuning(tune, tune_range, "Fp05")
 
 # COMPUTE performance
 performance(tune) <- performance(tune, statistics=icestats, years=pys,
@@ -231,5 +283,5 @@ performance(tune) <- performance(tune, statistics=icestats, years=pys,
 args(control(tune, "hcr"))$target
 
 # SAVE
-save(fgrid, om, srpars, tune, tune0, om_checks, PBlim_F0, tune_tol, mseargs,
-  idx, Blim_it, file="model/fsquared.rda")
+save(fgrid, om, srpars, tune, tune0, F05_noAR, tune_trace, om_checks,
+  PBlim_F0, tune_tol, mseargs, idx, Blim_it, file="model/fsquared.rda")

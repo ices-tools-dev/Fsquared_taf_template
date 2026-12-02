@@ -68,8 +68,8 @@ Fmsy <- min(Fmsy_uncapped, Fp05)
 frange <- pmin(fmsy_range(fgrid_table$F, fgrid_table$catch_median,
   frac = 0.95), Fp05)
 
-# F giving P(SB<Blim) = 5% at constant F, without Btrigger
-F05_noAR <- args(control(tune0, "hcr"))$target
+# F05_noAR: F giving P(SB<Blim) = 5% at constant F, without Btrigger, from
+# model/fsquared.rda
 
 # -- PROPOSED PROJECTION CHECKS (beta)
 # Not (yet) established as standard diagnostics, thresholds are provisional

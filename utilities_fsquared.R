@@ -206,3 +206,181 @@ backcast_run <- function(run, nyears = 20) {
     ratio(bc("fbar", c(fbar(x)[, ac(yrs)])), "fbar"))
 }
 # }}}
+
+# fsq_cross {{{
+
+#' F at which a risk curve first reaches a target, by linear interpolation
+#'
+#' Used to get F05_noAR, the constant F giving P(SB<Blim) = 5%, from the F
+#' grid instead of a separate tuning run.
+#'
+#' @param F F targets
+#' @param p statistic at each F, e.g. mean P(SB<Blim)
+#' @param target value to reach
+#' @return F where p first reaches target; NA if p never reaches it, or
+#'   already reaches it at the lowest F
+fsq_cross <- function(F, p, target = 0.05) {
+  o <- order(F)
+  F <- F[o]; p <- p[o]
+  i <- which(p >= target)[1]
+  if (is.na(i) || i == 1)
+    return(NA_real_)
+  F[i - 1] + (target - p[i - 1]) * (F[i] - F[i - 1]) / (p[i] - p[i - 1])
+}
+# }}}
+
+# fgrid_pblim {{{
+
+#' Mean P(SB<Blim) and median catch by F target from performance(fgrid)
+#'
+#' @param perf data.table from performance(fgrid); 'run' holds the names
+#'   given in mps(), paste0("F", F)
+#' @return data.table with columns F, PBlim, catch_median, sorted by F
+fgrid_pblim <- function(perf) {
+  out <- perf[, .(PBlim = mean(data[statistic == "PBlim"]),
+    catch_median = median(data[statistic == "C"])), by = run]
+  out[, F := as.numeric(sub("^F", "", run))]
+  out <- out[order(F), .(F, PBlim, catch_median)]
+  out
+}
+# }}}
+
+# fsq_refine_grid {{{
+
+#' Extra F values for the second pass of the F grid
+#'
+#' Places about half of 'n' points between the neighbours of the maximum
+#' median catch (Fmsy and its range) and the rest between the two grid
+#' points where mean P(SB<Blim) first reaches 'target' (F05_noAR, which
+#' brackets the Fp05 search). If the risk never crosses 'target' inside the
+#' grid, all points go to the catch maximum.
+#'
+#' @param tab data.table/data.frame with columns F, PBlim, catch_median,
+#'   e.g. from fgrid_pblim()
+#' @param n number of extra F values (0: none)
+#' @param target risk level
+#' @param digits F values are rounded to this many decimals
+#' @return sorted numeric vector of new F values, not already in tab$F
+fsq_refine_grid <- function(tab, n, target = 0.05, digits = 4) {
+  if (n < 1)
+    return(numeric(0))
+  o <- order(tab$F)
+  F <- tab$F[o]; catch <- tab$catch_median[o]; p <- tab$PBlim[o]
+  k <- length(F)
+  inside <- function(lo, hi, m)
+    if (m < 1 || hi <= lo) numeric(0) else seq(lo, hi, length = m + 2)[-c(1, m + 2)]
+  im <- which.max(catch)
+  ic <- which(p >= target)[1]
+  ncatch <- if (is.na(ic) || ic == 1) n else ceiling(n / 2)
+  res <- inside(F[max(1, im - 1)], F[min(k, im + 1)], ncatch)
+  if (ncatch < n)
+    res <- c(res, inside(F[ic - 1], F[ic], n - ncatch))
+  res <- round(res, digits)
+  sort(setdiff(unique(res), round(F, digits)))
+}
+# }}}
+
+# fsq_solve {{{
+
+#' Find x where a noisy increasing probability fn(x) equals 'prob'
+#'
+#' Regula falsi with the Illinois modification, on the logit scale (P vs F
+#' is S-shaped), with a bisection step whenever the interpolated point falls
+#' in the outer 5% of the bracket. Both ends of 'range' are evaluated first;
+#' as in mse::tunebisect(), the search stops when |P - prob| <= tol, and
+#' stops with an error if 'prob' is not inside the range.
+#'
+#' @param fn function of x returning list(run = <any>, p = <probability>)
+#' @param range lower and upper x
+#' @param prob target probability
+#' @param tol tolerance on |P - prob|
+#' @param maxit maximum number of evaluations after the two ends
+#' @param ftol stop, with a warning, when the bracket is narrower than this
+#'   and return the evaluated point closest to prob (latest on ties)
+#' @param eps P is clamped to [eps, 1 - eps] before the logit
+#' @param what label for messages
+#' @return list(run, x, p, trace = data.frame(step, x, p))
+fsq_solve <- function(fn, range, prob = 0.05, tol = 0.005, maxit = 12,
+  ftol = 1e-4, eps = 1e-3, what = "Fp05", verbose = TRUE) {
+
+  trace <- data.frame(step = integer(0), x = numeric(0), p = numeric(0))
+  best <- NULL
+  ev <- function(x) {
+    r <- fn(x)
+    trace[nrow(trace) + 1, ] <<- list(nrow(trace) + 1L, x, r$p)
+    if (verbose)
+      message(sprintf("[%d] %s: %.4f  P = %.4f", nrow(trace), what, x, r$p))
+    res <- list(run = r$run, x = x, p = r$p)
+    if (is.null(best) || abs(r$p - prob) <= abs(best$p - prob))
+      best <<- res
+    res
+  }
+  done <- function(r) c(r, list(trace = trace))
+  g <- function(p) qlogis(min(max(p, eps), 1 - eps)) - qlogis(prob)
+
+  a <- range[1]; b <- range[2]
+  ra <- ev(a)
+  if (abs(ra$p - prob) <= tol) return(done(ra))
+  rb <- ev(b)
+  if (abs(rb$p - prob) <= tol) return(done(rb))
+  if ((ra$p - prob) * (rb$p - prob) > 0)
+    stop(what, " lies outside the tuning range (", paste(round(range, 3),
+      collapse = " - "), "): P(SB<Blim) = ", round(ra$p, 3), " and ",
+      round(rb$p, 3), ".", call. = FALSE)
+  # orient so that ga < 0 < gb
+  if (ra$p > rb$p) { tmp <- a; a <- b; b <- tmp; tmp <- ra; ra <- rb; rb <- tmp }
+  ga <- g(ra$p); gb <- g(rb$p)
+  side <- 0
+
+  for (k in seq_len(maxit)) {
+    x <- a - ga * (b - a) / (gb - ga)
+    lo <- min(a, b); w <- abs(b - a)
+    if (!is.finite(x) || x < lo + 0.05 * w || x > lo + 0.95 * w)
+      x <- (a + b) / 2
+    r <- ev(x)
+    if (abs(r$p - prob) <= tol) return(done(r))
+    gx <- g(r$p)
+    if (gx < 0) {
+      a <- x; ga <- gx
+      if (side == -1) gb <- gb / 2
+      side <- -1
+    } else {
+      b <- x; gb <- gx
+      if (side == 1) ga <- ga / 2
+      side <- 1
+    }
+    if (abs(b - a) < ftol) {
+      warning(what, ": bracket narrower than ", ftol, " without |P - ", prob,
+        "| <= ", tol, " (P is too coarse with few iterations?); using the ",
+        "closest run, P = ", round(best$p, 4), call. = FALSE)
+      return(done(best))
+    }
+  }
+  stop(what, " not found within maxit = ", maxit, " runs; closest P = ",
+    round(best$p, 4), " at ", round(best$x, 4), ".", call. = FALSE)
+}
+# }}}
+
+# fsq_tune {{{
+
+#' Tune the hcr 'target' so that mean P(SB<Blim) over 'years' equals 'prob'
+#'
+#' Drop-in for mse::tunebisect() on the hcr target, using fsq_solve().
+#' Every evaluation is one mp() call.
+#'
+#' @return list(run = FLmse at the solution, x, p, trace)
+fsq_tune <- function(om, control, args, range, years, prob = 0.05,
+  tol = 0.005, maxit = 12, ...) {
+  n <- dims(om)$iter * length(years)
+  fn <- function(x) {
+    ctrl <- control
+    args(ctrl$hcr)$target <- x
+    run <- mp(om, ctrl = ctrl, args = args, verbose = FALSE)
+    p <- performance(run, statistics = icestats["PBlim"],
+      years = list(years))[year %in% years, mean(data, na.rm = TRUE)]
+    list(run = run, p = p)
+  }
+  fsq_solve(fn, range = range, prob = prob, tol = tol, maxit = maxit,
+    eps = 0.5 / n, ...)
+}
+# }}}

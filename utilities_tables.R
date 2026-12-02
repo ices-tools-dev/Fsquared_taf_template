@@ -30,6 +30,8 @@ fsq_settings_desc <- c(
   recyrs_mp = "Years of GM recruitment in short-term forecast",
   cores = "Cores used",
   fg_mp = "F grid for constant-F runs (Fmsy)",
+  fg_refine = "Extra F values near the catch maximum and the 5% risk crossing",
+  fp05_search = "Search for F05_noAR and Fp05 ('bisect' or 'interp')",
   it = "Iterations",
   seed = "Random seed",
   mc_halfwidth = "Half-width wanted for the 95% interval of P(SB<Blim) at Fp05")

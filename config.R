@@ -121,6 +121,18 @@ cores <- max(1, round(parallelly::availableCores() * 0.6))
 fg_max <- ceiling(max(fbar(run)) * 10) / 10
 fg_mp <- seq(0, fg_max, length = cores * 10)
 
+# Extra F values in a second pass of the grid, near the maximum median catch
+# and where P(SB<Blim) first reaches 5% (0: none). Useful with a coarse
+# fg_mp, e.g. 12 values + fg_refine = 12
+fg_refine <- 0
+
+# Search for F05_noAR (F with 5% risk without Btrigger) and Fp05:
+#   "bisect": mse::tunebisect() for both (reference method)
+#   "interp": F05_noAR interpolated from the F grid, Fp05 by interpolating
+#     between runs (regula falsi). Same target and tolerance, fewer runs:
+#     about 3 times faster with a 12 + 12 grid
+fp05_search <- "bisect"
+
 # Number of iterations: use few (e.g. 25) while testing, >= 500 for advice
 it <- max(25, cores * 50)
 

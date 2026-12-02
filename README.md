@@ -106,7 +106,7 @@ using the reference points.
 
 | Reference point | How F² computes it |
 |----|----|
-| **Fp05** | F target of the ICES advice rule (hockey stick with MSY Btrigger) for which the mean probability of SSB \< Blim over the performance years `pys` is 5%. Found by bisection (`tunebisect()`). |
+| **Fp05** | F target of the ICES advice rule (hockey stick with MSY Btrigger) for which the mean probability of SSB \< Blim over the performance years `pys` is 5%. Found by bisection (`tunebisect()`, default) or, with `fp05_search = "interp"`, by interpolating between runs (`fsq_tune()`, faster). |
 | **Fmsy** | F giving the maximum median long-term catch at constant F (no Btrigger), from a grid of F values (`fg_mp`), **capped at Fp05** as in the ICES guidelines. |
 | F05 without AR | F giving 5% risk at constant F; reported for reference and used to start the Fp05 search. |
 | B0, Blim/B0 | B0: mean SSB over `pys` with F = 0 in the OM (unfished SSB under the SR and current biology). ICES guidelines (WKNEWREF 2024) ask for the derivation of Blim to be reviewed if Blim \< 15% of B0. |
@@ -276,6 +276,8 @@ checked by `check_settings()` and `check_refpts()`.
 | `recyrs_mp` | -2 | Years of recruitment for the forecast geometric mean |
 | `cores` | 60% of cores | Parallel workers |
 | `fg_mp` | 0 to max historical Fbar | F grid for Fmsy; `data.R` warns if it ends below 2 × Fmax per recruit (stock possibly lightly fished) |
+| `fg_refine` | 0 | Extra F values in a second grid pass, near the catch maximum and the 5% risk crossing |
+| `fp05_search` | `"bisect"` | Search for F05_noAR and Fp05: `"bisect"` (`tunebisect()`) or `"interp"` (see below) |
 | `it` | `max(25, 50 * cores)` | Iterations; **\>= 500 for advice** |
 | `seed` | 987 | Random seed |
 | `mc_halfwidth` | 0.01 | Half-width wanted for the 95% interval of P(SSB \< Blim) at Fp05 |
@@ -334,10 +336,32 @@ is to see the whole workflow run and to read the checks. Then run with
 at least 500 iterations (1000 is better if memory allows) and a grid
 length that is a multiple of `cores`.
 
+## Faster search for Fp05 (optional)
+
+With `fp05_search = "interp"`, `model_fsquared.R` finds the same
+reference points with fewer simulations:
+
+- **F05_noAR** (5% risk without Btrigger, where the Fp05 search starts)
+  is interpolated where P(SSB \< Blim) of the constant-F grid crosses
+  5%, instead of a separate bisection.
+- **Fp05** is found by `fsq_tune()`: it interpolates between the runs so
+  far (regula falsi on the logit of P), with a bisection step as a
+  fallback. Same target and tolerance (`tune_tol`) as `tunebisect()`; it
+  stops with an error if 5% is outside the search range or not reached
+  within 12 runs. The steps are saved as `tune_trace` in
+  `model/fsquared.rda`.
+
+Use it with a coarse grid and a second pass, e.g.
+`fg_mp <- seq(0, fg_max, length = 12)` and `fg_refine <- 12`. In a test
+with `it = 100` it was about 3 times faster on 4 to 12 cores, with Fp05
+within the tolerance of the bisection result. ⚠️ Not yet tested at
+`it >= 500`.
+
 ## Parallel computing
 
-`model_fsquared.R` runs on `cores` workers (`multicore` on Linux,
-`multisession` elsewhere). To debug, run sequentially:
+`model_fsquared.R` runs on `cores` workers (`multicore` where forking is
+supported, `multisession` on Windows; sequential with `cores = 1`). To
+debug, run sequentially:
 
 ``` r
 plan(sequential)
@@ -642,9 +666,10 @@ sensitivity run by overwriting the future years of `stock.wt`,
   previous point; the risk by year is saved in `model/om_f0.rda`.
 - **`model.R` stops with “… lies outside the tuning range”**: the F
   giving 5% risk is outside the search range. Widen it in
-  `model_fsquared.R` (`tune_range`, or the range of `tune0`); check
-  `output/fgrid.csv` from a quick run. ⚠️ Not yet tested: this message
-  has not been triggered since the fix.
+  `model_fsquared.R` (`tune_range`, or the range of `tune0`; with
+  `fp05_search = "interp"`, extend `fg_mp`); check `output/fgrid.csv`
+  from a quick run. ⚠️ Not yet tested: this message has not been
+  triggered since the fix.
 - **Tuning reached 5% only roughly**: with few iterations P(SSB \< Blim)
   changes in steps too coarse to land within the tolerance; increase
   `it`.
