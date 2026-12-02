@@ -16,7 +16,10 @@
 # Name of the stock, used in object names and tables
 stkname <- name(run)
 
-# EDIT: Blim and MSY Btrigger, same units as ssb(run)
+# EDIT: Blim and MSY Btrigger, same units as ssb(run).
+# Blim can be one value, or one value per iteration of 'run' when 'run' holds
+# assessment iterations and Blim was derived for each of them (e.g. from the
+# SR pairs of each MCMC draw). Btrigger is a single value
 Blim <- 34788
 Btrigger <- 48340
 
@@ -55,8 +58,12 @@ pys <- seq(fy - 5, fy)
 
 # -- OPERATING MODEL: stock-recruitment
 
-# EDIT: SR models to bootstrap; best (largest logLik) chosen per iteration.
-# Supported by bootstrapSR(): "segreg", "bevholt", "ricker"
+# EDIT: SR models; the best (largest logLik) is chosen per iteration.
+#   "segreg", "bevholt", "ricker": fitted with FLSRTMB::bootstrapSR() to
+#     bootstrapped SR pairs (1-iteration 'run'), or with fmle() to the SR
+#     pairs of each iteration (multi-iteration 'run')
+#   "segreg_blim": segmented regression with the breakpoint fixed at Blim
+#     (EqSim 'SegregBlim'); only the slope is estimated. Use it on its own
 srmodels <- c("segreg")
 
 # Years of SR pairs used to fit the SR model(s). Restrict this to one
@@ -84,13 +91,19 @@ conditioning_fun <- "mean"
 
 # -- MANAGEMENT PROCEDURE
 
-# CV of the shortcut estimation error on SSB (log scale). Ideally taken from
-# the assessment, e.g. the SD of log(SSB) in the last data year
-bcv_sa <- 0.5
+# Shortcut assessment/advice error. Defaults are the EqSim values agreed at
+# WKMSYREF4 (ICES 2016) and used in the megrim example: Fcv = 0.212,
+# Fphi = 0.423, SSBcv = 0. Replace them with stock-specific values where the
+# assessment provides them (see README, 'Setting the shortcut assessment
+# error'). If 'run' holds assessment iterations, part of the SSB error is
+# already in them: do not add it again through bcv_sa
+
+# CV of the shortcut estimation error on SSB (log scale)
+bcv_sa <- 0
 
 # CV and autocorrelation of the shortcut error on F
-fcv_sa <- 0.5
-fphi_sa <- 0
+fcv_sa <- 0.212
+fphi_sa <- 0.423
 
 # Years for geometric mean recruitment in the short-term forecast (negative:
 # relative to the last data year)

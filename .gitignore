@@ -6,6 +6,8 @@ data/
 model/
 output/
 report/
+tests/
+checks.yaml
 
 # R
 .Rhistory
