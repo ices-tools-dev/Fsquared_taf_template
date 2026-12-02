@@ -99,14 +99,14 @@ check_fsquared_software <- function(bib = file.path("boot", "SOFTWARE.bib"),
 #' Attach packages, preferring the pinned copies in boot/library
 #'
 #' If taf.boot(software=TRUE) has been run, packages are loaded from
-#' boot/library (exact pinned versions); otherwise from the user library.
+#' boot/library, with the exact pinned versions; otherwise from the user library.
 load_fsquared_packages <- function(pkgs) {
   bootlib <- file.path("boot", "library")
   if (dir.exists(bootlib) && !(normalizePath(bootlib) %in%
     normalizePath(.libPaths())))
     .libPaths(c(bootlib, .libPaths()))
   for (p in pkgs)
-    suppressPackageStartupMessages(library(p, character.only = TRUE))
+    suppressPackageStartupMessages(do.call(library, list(p, character.only = TRUE)))
   invisible(pkgs)
 }
 # }}}
