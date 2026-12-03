@@ -242,10 +242,10 @@ check_settings <- function(s, run) {
     msg_bad = "mc_halfwidth must be a single value in (0, 0.05)")
   out$it <- .chk("settings.it", isint(s$it, 2), msg_ok = paste0(s$it,
     " iterations"), msg_bad = "it must be an integer >= 2")
-  # [B] earlier README: minimum 250, 1000 better; EqSim uses 1000
-  out$it500 <- .chk("settings.it.final", s$it >= 500, fail = "WARN",
+  # [B] ICES guidance: >= 1000 iterations for advice (EqSim uses 1000)
+  out$it1000 <- .chk("settings.it.final", s$it >= 1000, fail = "WARN",
     msg_ok = "", msg_bad = paste0(s$it, " iterations is fine for testing; ",
-      "use >= 500 for reference points used in advice"))
+      "use >= 1000 for reference points used in advice"))
   out$cores <- .chk("settings.cores", isint(s$cores, 1) &&
     s$cores <= parallelly::availableCores(), msg_ok = paste0(s$cores,
       " cores"), msg_bad = paste0("cores must be between 1 and ",

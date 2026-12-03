@@ -135,9 +135,9 @@ fg_refine <- 0
 #     about 3 times faster with a 12 + 12 grid
 fp05_search <- "bisect"
 
-# Number of iterations: >= 500 for advice. Run time grows about linearly
+# Number of iterations: >= 1000 for advice. Run time grows about linearly
 # with it
-it <- 500
+it <- 1000
 
 # Random seed
 seed <- 987
