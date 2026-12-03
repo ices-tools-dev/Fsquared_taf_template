@@ -1,0 +1,8 @@
+title: Fsquared (F²) TAF template
+description: Manual for the ICES F reference points (Fp05, Fmsy) TAF template
+theme: jekyll-theme-minimal
+plugins:
+  - jekyll-relative-links
+relative_links:
+  enabled: true
+  collections: false
