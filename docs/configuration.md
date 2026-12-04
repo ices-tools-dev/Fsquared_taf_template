@@ -61,7 +61,8 @@ reference points with fewer simulations than with bisection:
   The steps are saved as `tune_trace` in `model/fsquared.rda`.
 
 `fp05_search = "bisect"` uses `mse::tunebisect()` for both (the reference
-method).
+method); its F05_noAR search starts from the grid F values either side of
+where P(SSB < Blim) reaches 5%.
 
 The F grid runs in two passes: 24 values from 0 to `fg_max` (`fg_mp`), then
 `fg_refine = 12` more, about half between the grid neighbours of the maximum

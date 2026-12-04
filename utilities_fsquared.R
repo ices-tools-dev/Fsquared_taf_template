@@ -229,6 +229,37 @@ fsq_cross <- function(F, p, target = 0.05) {
 }
 # }}}
 
+# fsq_bracket {{{
+
+#' Range of F around the first crossing of a risk target on the F grid
+#'
+#' Search range for F05_noAR (constant F, no Btrigger): the grid F values
+#' either side of where p first reaches target, widened by 'pad' grid steps
+#' on each side (within the grid) against noise between runs. Stops with a
+#' message saying what to change in config.R if p never crosses target.
+#'
+#' @param F F targets
+#' @param p statistic at each F, e.g. mean P(SB<Blim)
+#' @param target value to reach
+#' @param pad extra grid steps on each side
+#' @return c(lower, upper), lower < upper
+fsq_bracket <- function(F, p, target = 0.05, pad = 1) {
+  o <- order(F)
+  F <- F[o]; p <- p[o]
+  i <- which(p >= target)[1]
+  if (is.na(i))
+    stop("P(SB<Blim) stays below ", target, " over the whole F grid (",
+      paste(round(range(F), 3), collapse = " - "), "), max ",
+      round(max(p), 3), ": raise fg_max (or extend fg_mp) in config.R.",
+      call. = FALSE)
+  if (i == 1)
+    stop("P(SB<Blim) is already ", round(p[1], 3), " (>= ", target,
+      ") at the lowest grid F (", F[1], "): start fg_mp at 0 in config.R; ",
+      "if it is still >= ", target, " at F = 0, check Blim.", call. = FALSE)
+  c(F[max(1, i - 1 - pad)], F[min(length(F), i + pad)])
+}
+# }}}
+
 # fgrid_pblim {{{
 
 #' Mean P(SB<Blim) and median catch by F target from performance(fgrid)

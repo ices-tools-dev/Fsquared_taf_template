@@ -212,40 +212,49 @@ tune_tol <- 0.005
 # FIND F05_noAR, the F giving P(B < Blim) = 5% WITHOUT Btrigger, which
 # starts the Fp05 search, and then Fp05, the Ftarget giving mean
 # P(B < Blim) = 5% WITH Btrigger. Btrigger can only lower F, so Fp05 is at
-# least F05_noAR: search from there to twice that value
+# least F05_noAR: search from there to twice that value, or to the grid F
+# above the 5% crossing if higher (F05_noAR near 0 gives a too narrow range)
+
+# BRACKET F05_noAR from the F grid: the grid F values either side of where
+# P(B < Blim) first reaches 5%. Stops with what to change in config.R if it
+# does not cross 5% inside the grid
+fgrid_risk <- fgrid_pblim(performance(fgrid))
+tune0_range <- fsq_bracket(fgrid_risk$F, fgrid_risk$PBlim, target=0.05)
+
 if (fp05_search == "bisect") {
 
-  # "bisect": both found with mse::tunebisect(), one run per step
-
-  # GET Ftarget search start from FMSY(run, segreg), on the first iteration
-  rps <- brp(FLBRP(iter(run, 1), sr=fmle(as.FLSR(iter(run, 1),
-    model="segreg"), control=list(trace=0))))
+  # "bisect": both found with mse::tunebisect(), one run per step. The
+  # F05_noAR search starts from the grid bracket, not from a multiple of
+  # Fmsy(segreg) from FLBRP, which can be 0 (range 0 - 0) when yield per
+  # recruit has no maximum
 
   tune0 <- tunebisect(om, control=arule, args=mseargs,
-    tune=list(target=round(mean(fmsy(rps)), 3) * c(0.50, 1.50)),
+    tune=list(target=tune0_range),
     statistic=icestats["PBlim"], prob=0.05, tol=tune_tol, years=pys)
 
   # tunebisect() only warns and returns the two end runs (an FLmses) if the
   # 5% risk is not reached within the range: stop here with a clear message
-  check_tuning <- function(x, range, what) {
+  check_tuning <- function(x, range, what, hint) {
     if (is(x, "FLmses"))
       stop(what, " lies outside the tuning range (", paste(round(range, 3),
-        collapse = " - "), "). Widen the range in model_fsquared.R.",
-        call. = FALSE)
+        collapse = " - "), "). ", hint, call. = FALSE)
     invisible(x)
   }
-  check_tuning(tune0, round(mean(fmsy(rps)), 3) * c(0.50, 1.50),
-    "F with 5% risk without Btrigger")
+  check_tuning(tune0, tune0_range, "F with 5% risk without Btrigger",
+    paste("The range comes from the F grid, so P(SB<Blim) differs between",
+      "the grid and the tuning runs: increase it, or use fp05_search =",
+      "\"interp\" in config.R."))
   F05_noAR <- args(control(tune0, "hcr"))$target
 
   # SET Btrigger
   args(arule$hcr)$trigger <- Btrigger
 
-  tune_range <- F05_noAR * c(1, 2)
+  tune_range <- c(F05_noAR, max(2 * F05_noAR, tune0_range[2]))
   tune <- tunebisect(om, control=arule, args=mseargs,
     tune=list(target=tune_range),
     statistic=icestats["PBlim"], prob=0.05, tol=tune_tol, years=pys)
-  check_tuning(tune, tune_range, "Fp05")
+  check_tuning(tune, tune_range, "Fp05", paste("Fp05 is above 2 x F05_noAR",
+    "or below F05_noAR: check Btrigger in config.R."))
   tune_trace <- NULL
 
 } else {
@@ -254,12 +263,7 @@ if (fp05_search == "bisect") {
   # 5%; Fp05 by interpolating between runs (regula falsi on the logit
   # scale, bisection fallback), see fsq_solve()
   tune0 <- NULL
-  fgrid_risk <- fgrid_pblim(performance(fgrid))
   F05_noAR <- fsq_cross(fgrid_risk$F, fgrid_risk$PBlim, target=0.05)
-  if (is.na(F05_noAR))
-    stop("P(SB<Blim) does not cross 5% inside the F grid (",
-      paste(round(range(fgrid_risk$F), 3), collapse=" - "), "): extend ",
-      "fg_mp in config.R.", call.=FALSE)
 
   # SET Btrigger
   args(arule$hcr)$trigger <- Btrigger
@@ -267,7 +271,7 @@ if (fp05_search == "bisect") {
   # Lower end: the largest grid F below F05_noAR, whose risk is < 5% also
   # with Btrigger
   tune_range <- c(max(fgrid_risk[F < F05_noAR & PBlim < 0.05, F]),
-    round(2 * F05_noAR, 4))
+    max(round(2 * F05_noAR, 4), tune0_range[2]))
   tuning <- fsq_tune(om, control=arule, args=mseargs, range=tune_range,
     years=pys, prob=0.05, tol=tune_tol, maxit=12)
   tune <- tuning$run
