@@ -78,10 +78,26 @@ fcv_sa <- with(dq, StdDev / Value)[dq$Label == paste0("F_", dy)]
 > ⚠️ **Not yet tested:** none of these snippets has been run on a real SAM,
 > a4a or SS3 fit.
 
-If `run` holds assessment iterations, the spread of SSB between them is
-already assessment uncertainty in the OM; adding `bcv_sa` on top counts part
-of it twice. A consistent retrospective pattern (Mohn's ρ) indicates bias that
-the shortcut does not represent; consider it in sensitivity runs.
+Iterations in `run` and the shortcut error are different sources of
+uncertainty:
+
+* **Iterations in `run`** describe uncertainty about the true starting stock
+  in the OM and about productivity (i.e. SR is fitted per iteration).
+* **`bcv_sa`, `fcv_sa` and `fphi_sa`** describe the error of each future
+  assessment and advice relative to the OM, drawn again in every simulated
+  year.
+
+So do not set `bcv_sa` to 0 because `run` has iterations. The risk of
+counting error twice lies between `bcv_sa` and the F error instead: the
+EqSim defaults put the assessment error into the F error (`bcv_sa = 0`). If
+you add a stock-specific `bcv_sa`, consider whether `fcv_sa` should then be
+modified (e.g. smaller).
+
+> ⚠️ **To check:** how WKMSYREF4 (ICES 2016) derived `Fcv` and `Fphi`, and
+> whether they were meant to include the error on SSB.
+
+A consistent retrospective pattern (Mohn's ρ) indicates bias that the
+shortcut does not represent; consider it in sensitivity runs.
 
 ### Assessment iterations as input
 

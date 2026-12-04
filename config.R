@@ -94,9 +94,12 @@ conditioning_fun <- "sample"
 # Shortcut assessment/advice error. Defaults are the EqSim values agreed at
 # WKMSYREF4 (ICES 2016) and used in the megrim example: Fcv = 0.212,
 # Fphi = 0.423, SSBcv = 0. Replace them with stock-specific values where the
-# assessment provides them (see README, 'Setting the shortcut assessment
-# error'). If 'run' holds assessment iterations, part of the SSB error is
-# already in them: do not add it again through bcv_sa
+# assessment provides them (see docs/method.md, 'Setting the shortcut
+# assessment error'). Iterations in 'run' describe uncertainty about the starting
+# stock; bcv_sa and fcv_sa describe the error of each future assessment.
+# The EqSim defaults assumed assessment error only from F error
+# (SSBcv = 0); if you add a stock-specific bcv_sa, consider whether fcv_sa
+# should be modified.
 
 # CV of the shortcut estimation error on SSB (log scale)
 bcv_sa <- 0
