@@ -106,7 +106,45 @@ load_fsquared_packages <- function(pkgs) {
     normalizePath(.libPaths())))
     .libPaths(c(bootlib, .libPaths()))
   for (p in pkgs)
-    suppressPackageStartupMessages(do.call(library, list(p, character.only = TRUE)))
+    tryCatch(suppressPackageStartupMessages(do.call(library,
+      list(p, character.only = TRUE))), error = .stop_version_clash)
   invisible(pkgs)
+}
+
+#' Packages loaded in this session in a version other than the one first
+#' found in .libPaths() (e.g. an older copy loaded before boot/library was
+#' put first, with two copies installed in different libraries)
+version_clashes <- function() {
+  ns <- loadedNamespaces()
+  out <- lapply(ns, function(p) {
+    # lib.loc given, so the libraries are searched, not the loaded namespace
+    path <- find.package(p, lib.loc = .libPaths(), quiet = TRUE)
+    if (!length(path)) return(NULL)
+    disk <- packageDescription(p, lib.loc = dirname(path[1]))$Version
+    loaded <- getNamespaceVersion(p)[[1]]
+    if (identical(disk, loaded)) return(NULL)
+    data.frame(package = p, loaded = loaded,
+      loaded_from = getNamespaceInfo(p, "path"), needed = disk,
+      needed_from = path[1])
+  })
+  do.call(rbind, out)
+}
+
+# Error handler for library(): replace R's "cannot be unloaded" error by a
+# plain message when the cause is a version clash; other errors pass through
+.stop_version_clash <- function(e) {
+  clash <- version_clashes()
+  if (is.null(clash) || !grepl("unload", conditionMessage(e)))
+    stop(e)
+  stop("These packages are already loaded in this R session in a version ",
+    "other than the one the template needs:\n",
+    paste0("  ", clash$package, " ", clash$loaded, " (", clash$loaded_from,
+      "), needs ", clash$needed, " (", clash$needed_from, ")",
+      collapse = "\n"),
+    "\nR cannot replace a loaded package that other packages use. Restart R ",
+    "(RStudio: Session > Restart R, with 'Restore .RData' off), load no FLR ",
+    "packages by hand, and run again. To stop it happening, keep one copy ",
+    "of each package: remove the older one with remove.packages(pkg, lib = ",
+    "<its library>). See docs/troubleshooting.md.", call. = FALSE)
 }
 # }}}

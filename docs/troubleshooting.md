@@ -6,6 +6,14 @@ title: Troubleshooting
 
 * **`data.R` stops with input check failures**: read the messages, or
   `data/input_checks.csv`. Each names the slot or setting and what to do.
+* **"These packages are already loaded in this R session in a version other
+  than the one the template needs"** (R's own message: "Package ... cannot
+  be unloaded ... is imported by ..."): two copies of a package are
+  installed (e.g. ggplotFL 2.7.2 from r-universe and 2.7.3 from GitHub or
+  `boot/library`) and the other one was loaded first. Restart R with no
+  restored workspace and run again. For a lasting fix, remove the older
+  copy: `remove.packages("ggplotFL", lib = "<its library>")`; the error lists
+  where each copy is.
 * **Packages missing or older than validated**: see
   [Installation](https://github.com/ices-tools-dev/Fsquared_taf_template#installation).
 * **P(SSB < Blim) > 0 with F = 0**: see the
