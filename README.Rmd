@@ -63,7 +63,7 @@ numbers is described in the [manual](docs/method.md).
 
 | Reference point | How F² computes it |
 |---|---|
-| **Fp05** | F target of the ICES advice rule (hockey stick with MSY Btrigger) for which the mean probability of SSB < Blim over the performance years `pys` is 5%. Found by bisection (`tunebisect()`, default) or, with `fp05_search = "interp"`, by interpolating between runs (`fsq_tune()`, faster). |
+| **Fp05** | F target of the ICES advice rule (hockey stick with MSY Btrigger) for which the mean probability of SSB < Blim over the performance years `pys` is 5%. Found by interpolating between runs (`fsq_tune()`, default) or, with `fp05_search = "bisect"`, by bisection (`tunebisect()`, slower). |
 | **Fmsy** | F giving the maximum median long-term catch at constant F (no Btrigger), from a grid of F values (`fg_mp`), **capped at Fp05** as in the ICES guidelines. |
 | F05 without AR | F giving 5% risk at constant F; reported for reference and used to start the Fp05 search. |
 | B0, Blim/B0 | B0: mean SSB over `pys` with F = 0 in the OM (unfished SSB under the SR and current biology). ICES guidelines (WKNEWREF 2024) ask for the derivation of Blim to be reviewed if Blim < 15% of B0. |
@@ -93,7 +93,7 @@ with this template** (WKTSAT3, December 2026). There are two ways to install.
 ### Option 1, quick: binaries from r-universe
 
 ```{r install, eval=FALSE}
-install.packages(c("TAF", "testthat", "icesAdvice"),
+install.packages(c("TAF", "icesAdvice"),
   repos = "https://cloud.r-project.org")
 
 install.packages(c("FLCore", "ggplotFL", "FLasher", "FLBRP", "FLSRTMB", "mse",
@@ -165,7 +165,6 @@ is not enough: check the artifact.
 | `utilities_software.R` | | Package loading and version checks |
 | `utilities_fsquared.R` | | ICES performance statistics (`icestats`); OM iterations, SR fits (`fit_sr_om()`), backcast (`backcast_run()`) |
 | `OPEN_ISSUES.md` | | Methods and choices still to be agreed or tested |
-| `tests/` | | Unit tests (`Rscript tests/run_tests.R`) |
 
 # First successful run
 
@@ -196,13 +195,17 @@ iterations (`it`).
 `WARN` in `output/projection_checks.csv`. Then read
 [Success and validation](#success-and-validation).
 
-> ⚠️ **Not yet tested:** the full run (`FSQ_QUICK = "false"`, >= 500
-> iterations); its run time is an estimate.
+> **Run time:** the full run of the example (`it = 1000`, 12 cores) took
+> 1.4 h on a laptop (AMD Ryzen AI Max PRO 390), with `conditioning_fun =
+> "mean"`; with the default 6 cores expect roughly twice the grid time.
+> ⚠️ Not yet run at `it = 1000` with `conditioning_fun = "sample"` (the
+> default).
 
-**Faster Fp05 search**: set `fp05_search = "interp"` in `config.R`
-to find the same reference points with fewer simulations (default
-`"bisect"`). ⚠️ Not yet tested at `it >= 500`. Details and how to use it with
-a coarse grid: [manual, Configuration](docs/configuration.md#faster-search-for-fp05-optional).
+**Fp05 search**: by default (`fp05_search = "interp"`) Fp05 is found by
+interpolating between runs, on a 24 + 12 value F grid. At `it = 1000` this
+gave the same reference points as bisection (`"bisect"`) with a 60-value
+grid in 57% of the time: [manual,
+Configuration](docs/configuration.md#fp05-search-and-f-grid).
 
 # Adapt the template
 
@@ -284,7 +287,6 @@ A run is successful when:
 * `data/input_checks.csv` has no `FAIL`, and every `WARN` is understood;
 * `output/refpts.csv` (and `output/refpts_ices.csv`, ICES rounding) exist;
 * `output/projection_checks.csv` has no unexplained `WARN`;
-* the unit tests pass.
 
 ## Input checks
 
@@ -348,16 +350,9 @@ Blim if < 15% of B0). What each means and how to read it:
 
 ## Unit tests
 
-```sh
-Rscript tests/run_tests.R
-```
-
-The tests check that the input checks catch broken inputs and that
-every FLR package used is pinned. They run in about a minute and need only
-`FLCore`, `FLSRTMB`, `parallelly` and `testthat`.
-
-> ⚠️ **Not yet tested:** running the tests in an R library holding only these
-> packages; they were run with the full FLR stack installed.
+Unit tests of the checks are not part of this repository yet. The checks
+themselves run in every run: the input checks in `data.R` and the
+projection checks in `output.R`.
 
 # Support and links
 

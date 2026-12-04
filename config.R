@@ -84,10 +84,10 @@ sr_rho <- NULL
 # selectivity
 conditioning_ny <- 5
 
-# How those years are used: "mean" (fixed average) or "sample"
-# (resample years per iteration, as EqSim does; keeps inter-annual
-# variability)
-conditioning_fun <- "mean"
+# How those years are used: "sample" (resample years per iteration, as
+# EqSim does; keeps inter-annual variability), "mean" (fixed average) or
+# "geomean"
+conditioning_fun <- "sample"
 
 # -- MANAGEMENT PROCEDURE
 
@@ -111,8 +111,9 @@ recyrs_mp <- -2
 
 # -- COMPUTING
 
-# Number of cores. Results do not depend on it; more than 6 gains little,
-# and 1 works (sequential, slower)
+# Number of cores. Results do not depend on it, only run time and memory
+# do. The grid runs in rounds of 'cores' F values: 24 + 12 values take
+# 4 + 2 rounds on 6 cores, 2 + 1 on 12. 1 works (sequential, slower)
 cores <- min(6, parallelly::availableCores())
 
 # Grid of F targets for the constant-F runs (Fmsy search): from 0 to the
@@ -120,20 +121,23 @@ cores <- min(6, parallelly::availableCores())
 # 2 x Fmax from yield per recruit (stock possibly lightly fished); then set
 # the upper limit here by hand
 fg_max <- ceiling(max(fbar(run)) * 10) / 10
-# the 60 values do not depend on cores, so results do not either
-fg_mp <- seq(0, fg_max, length = 60)
+# 24 coarse values (step about 0.04 for fg_max = 1, 0.09 for fg_max = 2).
+# Fixed, not tied to cores, so results do not depend on the machine; 24
+# and 12 divide evenly over 1, 2, 3, 4, 6 or 12 cores
+fg_mp <- seq(0, fg_max, length = 24)
 
-# Extra F values in a second pass of the grid, near the maximum median catch
-# and where P(SB<Blim) first reaches 5% (0: none). Useful with a coarse
-# fg_mp, e.g. 12 values + fg_refine = 12
-fg_refine <- 0
+# Extra F values in a second pass of the grid: about half between the grid
+# neighbours of the maximum median catch (Fmsy and its range), the rest
+# where P(SB<Blim) first reaches 5% (0: none)
+fg_refine <- 12
 
 # Search for F05_noAR (F with 5% risk without Btrigger) and Fp05:
-#   "bisect": mse::tunebisect() for both (reference method)
 #   "interp": F05_noAR interpolated from the F grid, Fp05 by interpolating
-#     between runs (regula falsi). Same target and tolerance, fewer runs:
-#     about 3 times faster with a 12 + 12 grid
-fp05_search <- "bisect"
+#     between runs (regula falsi). Same target and tolerance as "bisect".
+#     With it = 1000 and the 24 + 12 grid: same Fp05 within tune_tol as
+#     "bisect" with 60 grid values, 1.8 times faster (docs/configuration.md)
+#   "bisect": mse::tunebisect() for both (reference method, slower)
+fp05_search <- "interp"
 
 # Number of iterations: >= 1000 for advice. Run time grows about linearly
 # with it
@@ -155,6 +159,7 @@ if (quick) {
   cores <- min(cores, 4)
   it <- 10
   fg_mp <- seq(0, fg_max, length = 6)
+  fg_refine <- 4
   fy <- iy + 30
   pys <- seq(fy - 5, fy)
 }

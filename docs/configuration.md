@@ -25,14 +25,14 @@ by `check_settings()` and `check_refpts()`.
 | `spryrs` | all years | Years for SPR0 |
 | `sr_rho` | `NULL` | `NULL`: AR(1) with estimated ρ; `0`: no autocorrelation |
 | `conditioning_ny` | 5 | Recent years used for future biology and selectivity |
-| `conditioning_fun` | `"mean"` | `"mean"`, `"geomean"` or `"sample"` (resample years) |
+| `conditioning_fun` | `"sample"` | `"sample"` (resample years per iteration, as EqSim), `"mean"` or `"geomean"` |
 | `bcv_sa` | 0 | CV of the error on SSB in the shortcut assessment (EqSim default) |
 | `fcv_sa`, `fphi_sa` | 0.212, 0.423 | CV and autocorrelation of the error on F (EqSim defaults, WKMSYREF4) |
 | `recyrs_mp` | -2 | Years of recruitment for the forecast geometric mean |
-| `cores` | `min(6, available)` | Parallel workers; results do not depend on it |
-| `fg_mp` | 60 values, 0 to max historical Fbar | F grid for Fmsy; `data.R` warns if it ends below 2 × Fmax per recruit (stock possibly lightly fished) |
-| `fg_refine` | 0 | Extra F values in a second grid pass, near the catch maximum and the 5% risk crossing |
-| `fp05_search` | `"bisect"` | Search for F05_noAR and Fp05: `"bisect"` (`tunebisect()`) or `"interp"` (see [below](#faster-search-for-fp05-optional)) |
+| `cores` | `min(6, available)` | Parallel workers; results do not depend on it, only run time and memory |
+| `fg_mp` | 24 values, 0 to max historical Fbar | F grid for Fmsy; `data.R` warns if it ends below 2 × Fmax per recruit (stock possibly lightly fished) |
+| `fg_refine` | 12 | Extra F values in a second grid pass, near the catch maximum and the 5% risk crossing (0: none) |
+| `fp05_search` | `"interp"` | Search for F05_noAR and Fp05: `"interp"` (interpolation, faster) or `"bisect"` (`tunebisect()`, reference method); see [below](#fp05-search-and-f-grid) |
 | `it` | 1000 | Iterations; **>= 1000 for advice** |
 | `seed` | 987 | Random seed |
 | `mc_halfwidth` | 0.01 | Half-width wanted for the 95% interval of P(SSB < Blim) at Fp05 |
@@ -42,13 +42,14 @@ by `check_settings()` and `check_refpts()`.
 > and with a 5-iteration `run`, per-iteration Blim and
 > `srmodels = c("segreg", "bevholt")`. Untested: `"bevholt"` or `"ricker"`
 > with a 1-iteration `run`; `sr_years` shorter than all years; `sr_rho = 0`;
-> `conditioning_fun = "geomean"` or `"sample"`; `cores = 1`; a real
+> `conditioning_fun = "mean"` with the full run, `"geomean"`, and `"sample"`
+> beyond a quick run; `cores = 1`; a real
 > multi-iteration assessment (e.g. a4a MCMC).
 
-## Faster search for Fp05 (optional)
+## Fp05 search and F grid
 
-With `fp05_search = "interp"`, `model_fsquared.R` finds the same reference
-points with fewer simulations:
+By default (`fp05_search = "interp"`), `model_fsquared.R` finds the
+reference points with fewer simulations than with bisection:
 
 * **F05_noAR** (5% risk without Btrigger, where the Fp05 search starts) is
   interpolated where P(SSB < Blim) of the constant-F grid crosses 5%,
@@ -59,11 +60,33 @@ points with fewer simulations:
   an error if 5% is outside the search range or not reached within 12 runs.
   The steps are saved as `tune_trace` in `model/fsquared.rda`.
 
-Use it with a coarse grid and a second pass, e.g.
-`fg_mp <- seq(0, fg_max, length = 12)` and `fg_refine <- 12`. In a test
-with `it = 100` it was about 3 times faster on 4 to 12 cores, with Fp05
-within the tolerance of the bisection result.
-⚠️ Not yet tested at `it >= 500`.
+`fp05_search = "bisect"` uses `mse::tunebisect()` for both (the reference
+method).
+
+The F grid runs in two passes: 24 values from 0 to `fg_max` (`fg_mp`), then
+`fg_refine = 12` more, about half between the grid neighbours of the maximum
+median catch and the rest where P(SSB < Blim) first reaches 5%. Fmsy is the
+grid F with the highest median catch, so its precision is the grid step
+there; Fp05 is tuned to `tune_tol` and does not depend on the grid. The grid
+size is fixed, so results do not depend on `cores`. A stock with a high
+`fg_max` (above about 2) may need a larger `fg_mp`.
+
+**Comparison** (North Sea sole, `it = 1000`, 50 projection years, seed 987,
+12 cores, `conditioning_fun = "mean"`):
+
+| | `"bisect"`, 60 grid values | `"interp"`, 24 + 12 grid values |
+|---|---|---|
+| Fp05 (P(SSB < Blim)) | 0.241 (0.054) | 0.239 (0.052) |
+| Fmsy (capped at Fp05) | 0.241 | 0.239 |
+| Fmsy range | 0.156–0.241 | 0.159–0.239 |
+| F05_noAR | 0.220 | 0.222 |
+| Simulations (`mp()` runs) | 72 | 37 |
+| Run time | 2.5 h | 1.4 h |
+
+Both runs use the same random draws: the risk curves agree, and the Fp05
+values differ only in where each search stopped within `tune_tol` (P = 0.05
+lies at F of about 0.238). Rounded as ICES does, both give Fp05 = Fmsy =
+0.24.
 
 ## Parallel computing
 
