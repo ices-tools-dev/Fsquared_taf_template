@@ -198,15 +198,15 @@ iterations (`it`).
 validation](#success-and-validation).
 
 > **Run time:** the full run of the example (`it = 1000`, 12 cores) took
-> 1.4 h on a laptop (AMD Ryzen AI Max PRO 390), with `conditioning_fun =
-> "mean"`; with the default 6 cores expect roughly twice the grid time.
-> ⚠️ Not yet run at `it = 1000` with `conditioning_fun = "sample"` (the
-> default).
+> 1.4 h on a laptop (AMD Ryzen AI Max PRO 390), with
+> `conditioning_fun = "mean"`; with the default 6 cores expect roughly
+> twice the grid time. ⚠️ Not yet run at `it = 1000` with
+> `conditioning_fun = "sample"` (the default).
 
 **Fp05 search**: by default (`fp05_search = "interp"`) Fp05 is found by
-interpolating between runs, on a 24 + 12 value F grid. At `it = 1000` this
-gave the same reference points as bisection (`"bisect"`) with a 60-value
-grid in 57% of the time: [manual,
+interpolating between runs, on a 24 + 12 value F grid. At `it = 1000`
+this gave the same reference points as bisection (`"bisect"`) with a
+60-value grid in 57% of the time: [manual,
 Configuration](docs/configuration.md#fp05-search-and-f-grid).
 
 # Adapt the template
