@@ -17,9 +17,15 @@ title: Method
   maturity, M and selectivity from the last `conditioning_ny` years, averaged
   or resampled.
 * **Management procedure (MP)**, the ICES advice cycle:
-  * *Estimation* (`shortcut.sa`): the "assessment" is the OM SSB with
-    log-normal error of CV `bcv_sa` (default 0, as EqSim); there is no
-    observation error model.
+  * *Estimation* (`shortcut.sa_stf`, in `utilities_fsquared.R`): the
+    "assessment" is the OM stock up to the last data year, projected to the
+    start of the advice (TAC) year with geometric-mean recruitment
+    (`recyrs_mp`) and status quo F, as in the ICES short-term forecast. The
+    forecast SSB, with log-normal error of CV `bcv_sa` (default 0, as
+    EqSim), is what the advice rule compares with Btrigger. There is no
+    observation error model. Until December 2026 the template used
+    `msemodules::shortcut.sa`, which passes SSB in the last data year, i.e.
+    two years before the TAC year with `dl = 1`, `ml = 1`.
   * *HCR* (`hockeystick.hcr`): ICES advice rule, F target reduced linearly
     below Btrigger.
   * *Implementation* (`tac.is`): short-term forecast to the advice year, with

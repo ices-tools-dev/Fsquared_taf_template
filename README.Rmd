@@ -260,9 +260,11 @@ In-year advice (assessment early in year y, TAC for the same year y, i.e.
 `ml = 0`) cannot be simulated: `mse` requires `management_lag >= 1`, and the
 input checks stop the run if `ml` is 0.
 
-An in-year survey does not change `dl` in this shortcut MSE, because the
-shortcut estimates SSB in the last data year. Its benefit can instead be
-reflected in a smaller `bcv_sa`. `iy` is the year of the first simulated
+The advice rule compares Btrigger with SSB at the start of the TAC year,
+from a short-term forecast from the last data year (geometric-mean
+recruitment, status quo F), as in ICES advice. An in-year survey does not
+change `dl` in this shortcut MSE; its benefit can instead be reflected in a
+smaller `bcv_sa`. `iy` is the year of the first simulated
 assessment; it only affects the start of the projections, not the long-term
 reference points.
 

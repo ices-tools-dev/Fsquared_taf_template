@@ -415,3 +415,52 @@ fsq_tune <- function(om, control, args, range, years, prob = 0.05,
     eps = 0.5 / n, ...)
 }
 # }}}
+
+# shortcut.sa_stf {{{
+
+#' Shortcut assessment with a short-term forecast
+#'
+#' As msemodules::shortcut.sa, but the SSB passed to the advice rule is the
+#' SSB at the start of the first management year (mys[1]), as in the ICES
+#' advice rule, not the SSB in the last data year (dy). The stock is
+#' projected from dy + 1 to mys[1] with geometric mean recruitment over
+#' 'recyrs' and status quo F (mean Fbar over the last 'fsqyrs' data years),
+#' the same assumptions as mse::tac.is. The forecast is written in the dy
+#' slot, which is the one hockeystick.hcr reads. Valid for any data lag.
+#' For stocks spawning after 1 January, SSB in mys[1] is computed with
+#' status quo F in that year, not the advised F.
+#' Adapted from S. Fischer (WKFOREPROJ, December 2026).
+#'
+#' @param recyrs years for GM recruitment, as in tac.is (-2: drop the last 2)
+#' @param fsqyrs number of last data years for status quo F
+shortcut.sa_stf <- function(stk, idx, metric = "ssb", SSBdevs = met %=% 1,
+  devs = SSBdevs, recyrs = -2, fsqyrs = 1, args, tracking, ...) {
+
+  spread(args)
+  stk <- window(stk, end = dy)
+  met <- unitSums(do.call(metric, c(list(stk), list(...))))
+
+  # recruitment years, as in tac.is
+  yrs <- dimnames(stk)$year
+  ryrs <- if (is.character(recyrs)) setdiff(yrs, recyrs) else
+    if (all(recyrs < 0)) rev(rev(yrs)[if (length(recyrs) == 1)
+      -seq(abs(recyrs)) else recyrs]) else rev(rev(yrs)[seq(recyrs)])
+  gm <- exp(yearMeans(log(unitSums(rec(stk))[, ryrs])))
+  fsq <- c(yearMeans(unitMeans(fbar(stk)[, ac(seq(dy - fsqyrs + 1, dy))])))
+
+  # project every year from dy + 1 to the first management year
+  fut <- fwd(fwdWindow(stk, end = mys[1], nsq = nsqy),
+    sr = predictModel(model = rec ~ a, params = FLPar(a = gm)),
+    control = fwdControl(lapply(seq(dy + 1, mys[1]), function(y)
+      list(year = y, quant = "fbar", value = fsq))))
+
+  met[, ac(dy)] <- unitSums(do.call(metric,
+    c(list(fut), list(...))))[, ac(mys[1])]
+  ind <- FLQuants(met * window(devs, start = y0, end = dy))
+  names(ind) <- metric
+
+  track(tracking, "conv.est", year = ay, biol = stock) <- 1
+  list(stk = stk, ind = ind, tracking = tracking)
+}
+# }}}
+
