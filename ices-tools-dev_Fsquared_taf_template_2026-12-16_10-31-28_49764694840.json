@@ -1,0 +1,17 @@
+{
+  "repository": "ices-tools-dev_Fsquared_taf_template",
+  "timestamp": "2026-12-16T10:31:28",
+  "profile": "pre-run",
+  "taf_version": "4.4.0",
+  "qctaf_version": "1.0.0",
+  "qc_hash": "unknown",
+  "github_sha": "aeb1084f104a8357365cb80556b75a51dcc5da5a",
+  "github_run_id": "49764694840",
+  "isPrivate": "",
+  "updatedAt": "",
+  "passed_checks": ["dir.exists", "qc.boot.exists", "qc.data.bib.exists", "qc.data.bib.valid", "qc.data.declared", "qc.software.bib.exists", "qc.software.bib.valid", "qc.software.declared", "qc.initial.data", "qc.any.scripts.exist", "qc.all.scripts.exist"],
+  "warning_checks": [],
+  "failed_checks": "qc.only.relative.paths",
+  "skipped_checks": [],
+  "passed": false
+}
