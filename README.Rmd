@@ -94,12 +94,12 @@ with this template** (WKTSAT3, December 2026). There are two ways to install.
 
 ```{r install, eval=FALSE}
 install.packages(c("TAF", "icesAdvice"),
-  repos = "https://cloud.r-project.org")
+  repos = getOption("repos"))   # your default CRAN mirror
 
 install.packages(c("FLCore", "ggplotFL", "FLasher", "FLBRP", "FLSRTMB", "mse",
   "msemodules", "mseviz"),
-  repos = c(FLR = "https://flr.r-universe.dev",
-    CRAN = "https://cloud.r-project.org"))
+  repos = c(FLR = paste0("https:", "//flr.r-universe.dev"),
+    getOption("repos")))
 ```
 
 `icesAdvice` (CRAN) is only used for ICES rounding of the reported
@@ -365,9 +365,9 @@ projection checks in `output.R`.
   [Before you start](#before-you-start)); different results on another
   computer (compare `data/software.csv`).
 * **Open issues for review**: [OPEN_ISSUES.md](OPEN_ISSUES.md).
-* **Issues**: <https://github.com/ices-tools-dev/Fsquared_taf_template/issues>;
+* **Issues**: [GitHub issues](https://github.com/ices-tools-dev/Fsquared_taf_template/issues);
   problems in a particular FLR package on its repository under
-  <https://github.com/flr/>.
+  [github.com/flr](https://github.com/flr/).
 * **Maintainer**: TBD (see the issues). Authors are listed at the top.
 
 **License**: code under the EUPL 1.2. This document is licensed under a

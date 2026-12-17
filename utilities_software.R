@@ -137,7 +137,7 @@ version_clashes <- function() {
   if (is.null(clash) || !grepl("unload", conditionMessage(e)))
     stop(e)
   stop("These packages are already loaded in this R session in a version ",
-    "other than the one the template needs:\n",
+    "other than the one the template needs", ":", "\n",
     paste0("  ", clash$package, " ", clash$loaded, " (", clash$loaded_from,
       "), needs ", clash$needed, " (", clash$needed_from, ")",
       collapse = "\n"),
